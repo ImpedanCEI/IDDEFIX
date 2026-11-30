@@ -37,6 +37,193 @@ def _model(n_resonators=2, parameter_bounds=None, **kwargs):
     )
 
 
+# Text export
+@pytest.mark.parametrize("filename", ["fit", "fit.txt"])
+@pytest.mark.parametrize("complex_data", [False, True])
+def test_save_txt_roundtrip(tmp_path, filename, complex_data):
+    """Both filename forms produce one text file and preserve the paired data."""
+    model = _model()
+    x_data = np.array([1.0, 2.0, 3.0])
+    y_data = np.array([4.0, 5.0, 6.0])
+    if complex_data:
+        y_data = y_data + 1j * np.array([0.5, 1.0, 1.5])
+
+    model.save_txt(str(tmp_path / filename), x_data, y_data)
+
+    output = tmp_path / "fit.txt"
+    assert list(tmp_path.iterdir()) == [output]
+    loaded_x, loaded_y = model.read_txt(str(output))
+    np.testing.assert_allclose(loaded_x, x_data)
+    np.testing.assert_allclose(loaded_y, y_data)
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("function", ["impedance", "wake", "wake_potential"])
+def test_save_model_functions(tmp_path, plane, function):
+    """Export each physical quantity with automatic units and recover its arrays."""
+    model = _model(plane=plane, sigma=50e-12)
+    model.load_resonator_parameters("1 | 100 | 0.3 | 1e9\n2 | 200 | 0.5 | 1.5e9")
+    x_data = (
+        model.frequency_data
+        if function == "impedance"
+        else np.linspace(-1e-9, 5e-9, 101)
+    )
+    output = tmp_path / "model.txt"
+
+    model.save_txt(
+        output, x_data, function=function, header="source file: simulation.dat"
+    )
+    loaded_x, loaded_y = model.read_txt(output)
+
+    if function == "impedance":
+        expected = model.get_impedance(x_data)
+        x_label, units = "Frequency[Hz]", "Ohm"
+        quantity = "Impedance"
+    elif function == "wake":
+        expected = model.get_wake(x_data)
+        x_label, units = "Time[s]", "V/C"
+        quantity = "Wake"
+    else:
+        expected = model.get_wake_potential(x_data, sigma=50e-12)
+        x_label, units = "Time[s]", "V/C"
+        quantity = "Wakepotential"
+    if plane == "transverse":
+        units += "/m"
+    columns = model.read_txt(output, as_dict=True)
+    assert set(columns) == {x_label, f"{quantity}[{units}]"}
+    assert f"plane: {plane}" in output.read_text()
+    assert "source file: simulation.dat" in output.read_text()
+    np.testing.assert_array_equal(loaded_x, x_data)
+    np.testing.assert_allclose(loaded_y, expected)
+
+
+def test_save_impedance_convention(tmp_path):
+    """Export follows getter defaults and records the finite length only when used."""
+    model = _model(wake_length=0.6)
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    full_file, finite_file = tmp_path / "full.txt", tmp_path / "finite.txt"
+    model.save_txt(full_file)
+    model.save_txt(finite_file, wake_length=model.wake_length)
+    _, full = model.read_txt(full_file)
+    _, finite = model.read_txt(finite_file)
+    np.testing.assert_allclose(full, model.get_impedance())
+    np.testing.assert_allclose(finite, model.get_impedance(wake_length=0.6))
+    assert not np.allclose(full, finite)
+    assert "fully decayed" in full_file.read_text()
+    assert "wake_length [m]" not in full_file.read_text()
+    saved_length = next(
+        line.split(":", 1)[1]
+        for line in finite_file.read_text().splitlines()
+        if "wake_length [m]:" in line
+    )
+    assert float(saved_length) == model.wake_length
+
+
+@pytest.mark.parametrize(
+    "stored_sigma, supplied_sigma", [(None, None), (50e-12, None), (50e-12, 100e-12)]
+)
+def test_save_potential_settings(tmp_path, stored_sigma, supplied_sigma):
+    """A potential export records its actual sigma and makes its time grid available."""
+    model = _model(sigma=stored_sigma)
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    time = np.linspace(-1e-9, 5e-9, 101)
+    output = tmp_path / "potential.txt"
+    model.save_txt(output, time, function="wake_potential", sigma=supplied_sigma)
+    _, values = model.read_txt(output)
+    effective_sigma = supplied_sigma if supplied_sigma is not None else stored_sigma
+    effective_sigma = 1e-10 if effective_sigma is None else effective_sigma
+    metadata_sigma = next(
+        line.split(":", 1)[1]
+        for line in output.read_text().splitlines()
+        if "sigma [s]:" in line
+    )
+    assert float(metadata_sigma) == effective_sigma
+    assert model.sigma == stored_sigma
+    np.testing.assert_array_equal(model.time_data, time)
+    expected = model.get_wake_potential(sigma=effective_sigma)
+    np.testing.assert_allclose(values, expected)
+
+
+@pytest.mark.parametrize("fit_function", ["wake", "wake potential"])
+def test_save_stored_time_grid(tmp_path, fit_function):
+    """Time-domain exports default to their fitting function and stored grid."""
+    model = _model(fitFunction=fit_function, sigma=50e-12)
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    output = tmp_path / "time.txt"
+    model.save_txt(output)
+    times, values = model.read_txt(output)
+    expected = (
+        model.get_wake()
+        if fit_function == "wake"
+        else model.get_wake_potential(sigma=50e-12)
+    )
+    np.testing.assert_array_equal(times, model.time_data)
+    np.testing.assert_allclose(values, expected)
+
+
+def test_save_supplied_data(tmp_path):
+    """Explicit data retain custom labels and do not imply model evaluation metadata."""
+    model = _model(sigma=50e-12, wake_length=0.6)
+    output = tmp_path / "supplied.txt"
+    model.save_txt(
+        output, [1.0], [2 + 3j], "f [GHz]", "Z [kOhm]", header="Measured data"
+    )
+    x_data, y_data = model.read_txt(output)
+    columns = model.read_txt(output, as_dict=True)
+    np.testing.assert_array_equal(x_data, [1.0])
+    np.testing.assert_array_equal(y_data, [2 + 3j])
+    assert set(columns) == {"f[GHz]", "Z[kOhm]"}
+    text = output.read_text()
+    assert "source: supplied data" in text
+    assert "fully decayed" not in text
+    assert "wake_length [m]" not in text
+    assert "parameters:" not in text
+
+
+@pytest.mark.parametrize("use_minimization", [False, True])
+def test_save_model_stage(tmp_path, use_minimization):
+    """The exported model uses the requested parameter stage."""
+    model = _model()
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    model.minimizationParameters = 1.1 * model.evolutionParameters
+    output = tmp_path / "stage.txt"
+    model.save_txt(output, use_minimization=use_minimization)
+    _, values = model.read_txt(output)
+    expected = model.get_impedance(use_minimization=use_minimization)
+    np.testing.assert_allclose(values, expected)
+
+
+def test_save_wake_alias(tmp_path):
+    """The wake-function alias exports the same wake as the getter."""
+    model = _model()
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    times = np.linspace(0, 5e-9, 101)
+    output = tmp_path / "wake.txt"
+    model.save_txt(output, times, function="wake function")
+    _, values = model.read_txt(output)
+    np.testing.assert_allclose(values, model.get_wake(times))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"function": "wake"},
+        {"function": "unknown"},
+        {"x_data": [1, 2], "y_data": [1]},
+        {"function": "wake_potential", "x_data": [1, 2], "sigma": 0},
+        {"wake_length": -1},
+    ],
+)
+def test_save_requires_valid_data(tmp_path, kwargs):
+    """Invalid exports fail before creating a file or evaluating an unavailable fit."""
+    model = _model()
+    output = tmp_path / "invalid.txt"
+    with pytest.raises(ValueError):
+        model.save_txt(output, **kwargs)
+    assert not output.exists()
+
+
 # Text import
 @pytest.mark.parametrize(
     "usecols, keys, expected",

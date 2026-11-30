@@ -3056,45 +3056,163 @@ class EvolutionaryAlgorithm:
         f_name: str,
         x_data: ArrayLike | None = None,
         y_data: ArrayLike | None = None,
-        x_name: str = "X [-]",
-        y_name: str = "Y [-]",
+        x_name: str | None = None,
+        y_name: str | None = None,
+        *,
+        function: str | None = None,
+        sigma: float | None = None,
+        wake_length: float | None = None,
+        use_minimization: bool = True,
+        header: str | None = None,
     ) -> None:
-        """Export supplied x and y arrays as text columns with a two-line header.
+        """Save fitted or supplied data with units and evaluation metadata.
 
         Parameters
         ----------
         f_name : str
-            Output filename; see Notes for the current suffix behavior.
+            Output filename. Add ``.txt`` only when no extension is supplied;
+            existing extensions are preserved.
         x_data : array_like or None, optional
-            Input or evaluation grid: frequency [Hz] or time [s], matching the domain.
+            Frequency [Hz] or time [s] grid. None uses the stored grid for the
+            selected function. A different domain may require an explicit grid.
         y_data : array_like or None, optional
-            Paired data in the model domain and normalization.
-        x_name : str, optional
-            Header label for the x column.
-        y_name : str, optional
-            Header label for the y column.
+            Data to save on x_data. None evaluates the fitted model. Supplied
+            values are written unchanged, without requiring fitted parameters.
+        x_name, y_name : str or None, optional
+            Column labels, including units. None selects labels from function
+            and plane. Custom labels do not convert the numerical values.
+        function : {"impedance", "wake", "wake potential"} or None, optional
+            Quantity to export. None uses the fitting domain. Aliases
+            ``"wake function"``, ``"wake_function"``, and ``"wake_potential"``
+            are accepted.
+        sigma : float or None, optional
+            RMS Gaussian bunch duration [s] for potentials. Model evaluation
+            defaults to the stored sigma or 1e-10 s when unset.
+        wake_length : float or None, optional
+            Impedance truncation length [m]. Like ``get_impedance``, None
+            evaluates fully decayed impedance, even if the model stores a finite
+            wake length. Pass ``wake_length=self.wake_length`` to use that length.
+        use_minimization : bool, optional
+            Prefer minimization parameters when available. False selects
+            evolutionary results. Used only when y_data is omitted.
+        header : str or None, optional
+            Additional text appended to the automatic header. Newlines create
+            separate comment lines.
+
+        Raises
+        ------
+        ValueError
+            If the function, grids, applicable settings, or fitted parameters
+            required for evaluation are invalid or unavailable.
 
         Notes
         -----
-        Both arrays are required; missing data prints a message and writes nothing.
-        ``x_name`` and ``y_name`` label the columns. Values are written using
-        ``numpy.savetxt``; this method does not save the fitted parameter table.
+        Column labels occupy the first line for compatibility with ``read_txt``.
+        Additional comment lines record the function, plane, data source, and
+        settings used to evaluate the model. For supplied y_data, sigma and
+        wake_length are recorded only when explicitly provided; their physical
+        interpretation and units remain the caller's responsibility.
 
-        The current implementation appends an extra .txt suffix: f_name="fit"
-        and f_name="fit.txt" both write fit.txt.txt. Use numpy.savetxt directly
-        when the exact output filename matters.
+        Uses the public getters for model evaluation and ``numpy.savetxt`` for
+        writing, with its default numeric precision. The getters may populate
+        missing stored grids and wake arrays. Use ``save_resonator_parameters``
+        to save the fitted parameter table.
         """
-        if not f_name.endswith(".txt"):
-            f_name += ".txt"
-
-        if x_data is not None and y_data is not None:
-            np.savetxt(
-                f_name + ".txt",
-                np.c_[x_data, y_data],
-                header="   " + x_name + " " * 20 + y_name + "\n" + "-" * 48,
+        # Choose the function and x_data
+        function = self.fitFunctionType if function is None else function
+        function = function.replace("_", " ")
+        if function == "wake function":
+            function = "wake"
+        if function not in ("impedance", "wake", "wake potential"):
+            raise ValueError(
+                "function must be 'impedance', 'wake', or 'wake potential'"
             )
+        if x_data is None:
+            x_data = self.frequency_data if function == "impedance" else self.time_data
+        if x_data is None:
+            raise ValueError(f"Provide x_data for exporting {function}")
+        x_data = np.asarray(x_data)
+        if x_data.ndim != 1 or x_data.size == 0:
+            raise ValueError("x_data must be a nonempty one-dimensional grid")
+
+        # checks for metadata (sigma, wake_length)
+        supplied_data = y_data is not None
+        if function == "wake potential":
+            if sigma is None and not supplied_data:
+                sigma = self.sigma if self.sigma is not None else 1e-10
+            if sigma is not None and (not np.isfinite(sigma) or sigma <= 0):
+                raise ValueError("sigma must be finite and positive")
+        if function == "impedance" and wake_length is not None:
+            if not np.isfinite(wake_length) or wake_length < 0:
+                raise ValueError("wake_length must be finite and nonnegative")
+
+        # Evaluate the fitted model with the public getters
+        stage = None
+        if not supplied_data:
+            if use_minimization and self.minimizationParameters is not None:
+                parameters = self.minimizationParameters
+                stage = "minimization"
+            else:
+                parameters = self.evolutionParameters
+                stage = "evolution"
+            if parameters is None:
+                raise ValueError("No resonator parameters are available")
+            if function == "impedance":
+                y_data = self.get_impedance(
+                    x_data,
+                    use_minimization=use_minimization,
+                    wake_length=wake_length,
+                )
+            elif function == "wake":
+                y_data = self.get_wake(x_data, use_minimization=use_minimization)
+            else:
+                y_data = self.get_wake_potential(
+                    x_data, sigma=sigma, use_minimization=use_minimization
+                )
+        y_data = np.asarray(y_data)
+        if y_data.shape != x_data.shape:
+            raise ValueError("x_data and y_data must have the same shape")
+
+        # Column names, units and metadata
+        transverse = self.plane == "transverse"
+        if function == "impedance":
+            default_x_name = "Frequency [Hz]"
+            default_y_name = "Impedance [Ohm/m]" if transverse else "Impedance [Ohm]"
         else:
-            print("txt not saved, please provide x_data and y_data")
+            default_x_name = "Time [s]"
+            units = "V/C/m" if transverse else "V/C"
+            quantity = "Wake" if function == "wake" else "Wake potential"
+            default_y_name = f"{quantity} [{units}]"
+        x_name = default_x_name if x_name is None else x_name
+        y_name = default_y_name if y_name is None else y_name
+        lines = [
+            f"{x_name}                    {y_name}",
+            "-" * 48,
+            f"function: {function}",
+            f"plane: {self.plane}",
+            "source: supplied data" if supplied_data else "source: fitted model",
+        ]
+        if stage is not None:
+            lines.extend([f"parameters: {stage}", f"resonators: {self.N_resonators}"])
+        if function == "impedance":
+            if wake_length is not None:
+                lines.append(f"wake_length [m]: {float(wake_length)}")
+                lines.append("impedance: partially decayed")
+            elif not supplied_data:
+                lines.append("impedance: fully decayed")
+        elif function == "wake potential" and sigma is not None:
+            lines.append(f"sigma [s]: {float(sigma)}")
+        if header:
+            lines.append(header)
+
+        # File dump and extention handling
+        f_name = str(f_name)
+        basename = f_name.replace("\\", "/").rsplit("/", 1)[-1]
+        if "." not in basename.lstrip("."):
+            f_name += ".txt"
+        np.savetxt(
+            f_name, np.c_[x_data, y_data], header="\n".join(lines), encoding="utf-8"
+        )
 
     def read_txt(
         self,
