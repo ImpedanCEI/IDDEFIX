@@ -446,6 +446,20 @@ def test_partial_overdamped_wake_fft_matches_impedance(plane, debug_plot):
     _assert_complex_spectrum_matches(transformed[useful_band], analytical[useful_band])
 
 
+@pytest.mark.parametrize("Q", [0.1, 0.5, 3.0])
+def test_longitudinal_wake_origin(Q):
+    """The causal wake scales with Rs and has half its right-hand limit at zero."""
+    Rs, fr = 100.0, 1e9
+    times = np.array([-1e-12, 0.0, 1e-18])
+    wake = iddefix.Wakes.Resonator_longitudinal_wake(times, Rs, Q, fr)
+    doubled = iddefix.Wakes.Resonator_longitudinal_wake(times, 2 * Rs, Q, fr)
+
+    assert wake[0] == 0
+    assert wake[1] == pytest.approx(Rs * 2 * np.pi * fr / (2 * Q))
+    assert wake[2] == pytest.approx(2 * wake[1], rel=1e-6)
+    np.testing.assert_allclose(doubled, 2 * wake)
+
+
 @pytest.mark.parametrize(
     "wake",
     [

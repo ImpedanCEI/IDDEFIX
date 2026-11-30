@@ -97,7 +97,7 @@ class Wakes:
                 * exp_term
                 * (cos_term - omega_r / (2 * Q * omega_r_bar) * sin_term)
             )
-        Wl[times == 0.0] = omega_r / (2 * Q)  # Fundamental theorem of beam loading
+        Wl[times == 0.0] = Rs * omega_r / (2 * Q)  # Fundamental theorem of beam loading
         Wl[times < 0] = 0.0
 
         return Wl
