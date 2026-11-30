@@ -3115,14 +3115,25 @@ class EvolutionaryAlgorithm:
         delimiter : str or None, optional
             Field separator. None uses whitespace.
         usecols : sequence[int] or None, optional
-            Zero-based column indices to load. None loads all columns.
+            Column indices passed to NumPy. None loads all columns. Selection
+            order is preserved in the output and its labels.
         as_dict : bool, optional
-            Return a dictionary of selected columns instead of the first two arrays.
+            Return a dictionary of selected columns instead of the first two
+            arrays. Unique column labels are read from the first header line;
+            otherwise, keys are the selected columns' positions (0, 1, ...).
 
         Returns
         -------
         tuple of ndarray or dict
             First two selected columns, or all selected columns when as_dict=True.
+
+        Raises
+        ------
+        ValueError
+            If the file has no data, the numeric data are malformed, or tuple
+            output is requested with fewer than two selected columns.
+        OSError
+            If the file cannot be opened.
 
         Notes
         -----
@@ -3132,45 +3143,72 @@ class EvolutionaryAlgorithm:
 
         With ``as_dict=False``, return the first two selected columns as (x, y).
         With ``as_dict=True``, return all selected columns in a dictionary, keyed
-        by bracket-delimited labels parsed from the first line or by column index
-        if parsing fails. Provide a table with at least two data rows; tuple output
-        also requires at least two selected columns.
+        by labels containing bracketed units, such as ``Frequency[Hz]``. Spaces
+        are removed from labels. Missing, incomplete, or duplicate selected
+        labels use numeric keys so no column is overwritten. Tuple output
+        requires at least two selected columns; a single data row is supported.
+        Header metadata is not restored to the model.
         """
 
+        # Read real data, or retry as complex data
         try:
-            load = np.loadtxt(
-                txt, skiprows=skiprows, delimiter=delimiter, usecols=usecols
+            data = np.loadtxt(
+                txt,
+                skiprows=skiprows,
+                delimiter=delimiter,
+                usecols=usecols,
+                ndmin=2,
+                encoding="utf-8",
             )
-        except Exception:
-            load = np.loadtxt(
+        except ValueError:
+            data = np.loadtxt(
                 txt,
                 skiprows=skiprows,
                 delimiter=delimiter,
                 usecols=usecols,
                 dtype=complex,
+                ndmin=2,
+                encoding="utf-8",
             )
 
-        try:  # keys == header names
-            with open(txt) as f:
-                header = f.readline()
+        # Check the data and return the first two columns
+        if data.size == 0:
+            raise ValueError("No numerical data found in the file")
+        if not as_dict:
+            if data.shape[1] < 2:
+                raise ValueError("Tuple output requires at least two selected columns")
+            return data[:, 0], data[:, 1]
 
-            header = header.replace(" ", "")
-            header = header.replace("#", "")
-            header = header.replace("\n", "")
-            header = header.split("]")
+        # Read labels for dictionary output
+        with open(txt, encoding="utf-8") as file:
+            header = file.readline().strip().lstrip("#").strip()
+            column_count = data.shape[1]
+            if usecols is not None:
+                # Count all columns in the first data row
+                file.seek(0)
+                for line_number, line in enumerate(file):
+                    if line_number < skiprows:
+                        continue
+                    values = line.split("#", 1)[0].strip()
+                    if values:
+                        column_count = len(values.split(delimiter))
+                        break
+        if delimiter is not None:
+            header = header.replace(delimiter, " ")
+        labels = re.findall(r"[^\[\]]+\[[^\[\]]*\]", header)
+        labels = [re.sub(r"\s+", "", label) for label in labels]
 
-            d = {}
-            for i in range(len(load[0, :])):
-                d[header[i] + "]"] = load[:, i]
+        # Keep labels in the selected column order
+        if usecols is not None:
+            if len(labels) == column_count:
+                labels = [labels[index] for index in np.atleast_1d(usecols)]
+            else:
+                labels = []
 
-        except Exception:  # keys == int 0, 1, ...
-            d = {}
-            for i in range(len(load[0, :])):
-                d[i] = load[:, i]
-
-        if as_dict:
-            return d
-        else:
-            x_data = list(d.values())[0]
-            y_data = list(d.values())[1]
-            return x_data, y_data
+        # Use numbers if labels are missing or repeated
+        keys = (
+            labels
+            if len(labels) == data.shape[1] and len(set(labels)) == len(labels)
+            else range(data.shape[1])
+        )
+        return {key: data[:, index] for index, key in enumerate(keys)}

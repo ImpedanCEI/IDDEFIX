@@ -37,6 +37,122 @@ def _model(n_resonators=2, parameter_bounds=None, **kwargs):
     )
 
 
+# Text import
+@pytest.mark.parametrize(
+    "usecols, keys, expected",
+    [
+        ((1,), ["Impedance[Ohm]"], [[10, 20]]),
+        ((2, 0), ["Wake[V/C]", "Frequency[Hz]"], [[100, 200], [1, 2]]),
+        ((-1, 0), ["Wake[V/C]", "Frequency[Hz]"], [[100, 200], [1, 2]]),
+    ],
+)
+def test_read_selected_columns(tmp_path, usecols, keys, expected):
+    """Dictionary labels follow the selected columns, including reversed order."""
+    path = tmp_path / "columns.dat"
+    path.write_text(
+        "# Frequency [Hz] Impedance [Ohm] Wake [V/C]\n# ---\n1 10 100\n2 20 200\n"
+    )
+    columns = _model().read_txt(path, usecols=usecols, as_dict=True)
+    assert list(columns) == keys
+    for values, reference in zip(columns.values(), expected):
+        np.testing.assert_array_equal(values, reference)
+
+
+@pytest.mark.parametrize("as_dict", [False, True])
+def test_read_duplicate_labels(tmp_path, as_dict):
+    """Duplicate column labels never overwrite data in tuple or dictionary output."""
+    path = tmp_path / "duplicates.dat"
+    path.write_text("# Value [s] Value [s]\n# ---\n1 10\n2 20\n")
+    result = _model().read_txt(path, as_dict=as_dict)
+    if as_dict:
+        assert list(result) == [0, 1]
+        result = tuple(result.values())
+    np.testing.assert_array_equal(result[0], [1, 2])
+    np.testing.assert_array_equal(result[1], [10, 20])
+
+
+def test_read_repeated_columns(tmp_path):
+    """Repeated usecols entries remain available under distinct numeric keys."""
+    path = tmp_path / "repeated.dat"
+    path.write_text("# Time [s] Wake [V/C]\n# ---\n1 10\n2 20\n")
+    columns = _model().read_txt(path, usecols=(1, 1), as_dict=True)
+    assert list(columns) == [0, 1]
+    np.testing.assert_array_equal(columns[0], [10, 20])
+    np.testing.assert_array_equal(columns[1], [10, 20])
+
+
+@pytest.mark.parametrize("header", ["# No column labels", "# Frequency [Hz]"])
+@pytest.mark.parametrize("usecols", [None, (-1, 0)])
+def test_read_missing_labels(tmp_path, header, usecols):
+    """Missing or incomplete headers use numeric keys, including negative selections."""
+    path = tmp_path / "unlabelled.dat"
+    path.write_text(header + "\n# ---\n1 10\n2 20\n")
+    columns = _model().read_txt(path, usecols=usecols, as_dict=True)
+    assert list(columns) == [0, 1]
+    expected = [[1, 2], [10, 20]] if usecols is None else [[10, 20], [1, 2]]
+    np.testing.assert_array_equal(columns[0], expected[0])
+    np.testing.assert_array_equal(columns[1], expected[1])
+
+
+def test_read_delimited_data(tmp_path):
+    """Delimited headers retain Unicode unit labels and selected complex data."""
+    path = tmp_path / "complex.csv"
+    path.write_text(
+        "# Frequency [Hz], Impedance [Ω], Wake [V/C]\n# ---\n"
+        "1,10+2j,100\n2,20+3j,200\n",
+        encoding="utf-8",
+    )
+    columns = _model().read_txt(path, delimiter=",", usecols=(1, 0), as_dict=True)
+    assert list(columns) == ["Impedance[Ω]", "Frequency[Hz]"]
+    np.testing.assert_array_equal(columns["Impedance[Ω]"], [10 + 2j, 20 + 3j])
+    np.testing.assert_array_equal(columns["Frequency[Hz]"], [1, 2])
+
+
+def test_read_tuple_selection(tmp_path):
+    """Tuple output returns the first two selected columns in their requested order."""
+    path = tmp_path / "three.dat"
+    path.write_text("# columns\n# ---\n1 10 100\n2 20 200\n")
+    first, second = _model().read_txt(path, usecols=(2, 0))
+    np.testing.assert_array_equal(first, [100, 200])
+    np.testing.assert_array_equal(second, [1, 2])
+
+
+def test_read_single_column(tmp_path):
+    """A one-column file is valid for dictionary output but cannot form an x/y pair."""
+    path = tmp_path / "single.dat"
+    path.write_text("# Time [s]\n# ---\n1\n2\n")
+    model = _model()
+    columns = model.read_txt(path, as_dict=True)
+    np.testing.assert_array_equal(columns["Time[s]"], [1, 2])
+    with pytest.raises(ValueError):
+        model.read_txt(path)
+
+
+@pytest.mark.parametrize("as_dict", [False, True])
+@pytest.mark.filterwarnings("ignore:loadtxt:UserWarning")
+def test_read_empty_data(tmp_path, as_dict):
+    """An empty numeric section reports an input error rather than an index error."""
+    path = tmp_path / "empty.dat"
+    path.write_text("# Time [s] Wake [V/C]\n# ---\n")
+    with pytest.raises(ValueError):
+        _model().read_txt(path, as_dict=as_dict)
+
+
+@pytest.mark.parametrize("rows", ["1 2\n3 invalid\n", "1 2\n3 4 5\n"])
+def test_read_malformed_data(tmp_path, rows):
+    """Invalid numeric tokens and inconsistent row widths remain parse errors."""
+    path = tmp_path / "malformed.dat"
+    path.write_text("# Time [s] Wake [V/C]\n# ---\n" + rows)
+    with pytest.raises(ValueError):
+        _model().read_txt(path)
+
+
+def test_read_missing_file(tmp_path):
+    """File access errors propagate without being treated as numeric parsing errors."""
+    with pytest.raises(FileNotFoundError):
+        _model().read_txt(tmp_path / "missing.dat")
+
+
 # Loading and displaying parameters
 @pytest.mark.parametrize("n_resonators", [None, 2])
 def test_load_table_without_count_or_bounds(n_resonators):
