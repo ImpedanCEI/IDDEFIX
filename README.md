@@ -37,10 +37,21 @@ pip install git+https://github.com/ImpedanCEI/IDDEFIX
 
 ## How to use / Examples
 
-Start with the [EA fitting workflow](https://iddefix.readthedocs.io/en/latest/smartbounds.html):
+Start with the [EA fitting workflow](https://iddefix.readthedocs.io/en/latest/usersguide.html):
 construct an `EvolutionaryAlgorithm`, call `model.estimate_bounds()`, fit with
 CMA-ES or differential evolution, and inspect `model.plot()`. Direct
 SmartBounds construction is available for advanced peak-analysis workflows.
+
+After fitting, retrieve the model arrays on frequency [Hz] and time [s] grids:
+
+```python
+impedance = model.get_impedance(frequency)
+wake = model.get_wake(time)
+wake_potential = model.get_wake_potential(time, sigma=50e-12)
+```
+
+See [evaluating the fitted model](https://iddefix.readthedocs.io/en/latest/usersguide.html#evaluating-the-fitted-model)
+for units, finite-wake impedance, and parameter selection.
 
 The [documentation](https://iddefix.readthedocs.io/) also includes the theory
 and generated public API reference.

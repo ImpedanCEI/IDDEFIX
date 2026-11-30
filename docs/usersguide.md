@@ -1,57 +1,66 @@
-# Fitting with EvolutionaryAlgorithm
+# Fitting with IDDEFIX
 
 Use `EvolutionaryAlgorithm` (EA) to keep the data, bounds, solver results,
 and plots together. The usual workflow is:
 
-1. Create the model from impedance, wake, or wake-potential data
+1. Create the EA model from impedance, wake, or wake-potential data
 2. Remove a baseline if needed, then call `model.estimate_bounds()`
-3. Fit with `model.run_cmaes()` or `model.run_differential_evolution()`
+3. Downsample if needed, then fit with `model.run_cmaes()` or `model.run_differential_evolution()`
 4. Inspect the result with `model.plot()` or `model.plot_resonator_components()`
-
-EA uses SmartBounds internally for peak detection. You do not need to
-construct a `SmartBoundDetermination` object for this workflow.
+5. Retrive the analytical wake function, wake potential or impedance
 
 ## Recommended workflow
 
-This runnable example fits a synthetic longitudinal impedance. Replace the
-first two arrays with your measured or simulated data when using the model:
+This example fits longitudinal cavity impedance from a finite-wake simulation.
+Run it from the repository root to load the bundled data, or replace the path
+with your own file. The columns contain frequency [GHz], real impedance [Ohm],
+and imaginary impedance [Ohm]. The wake length for this example is 25.4 m:
 
 ```python
 import numpy as np
 import matplotlib.pyplot as plt
 import iddefix
 
-# Generate the impedance or load it
-frequency = np.linspace(0.1e9, 3e9, 1001)  # Hz
-impedance = iddefix.Impedances.Resonator_longitudinal_imp(
-    frequency, Rs=100, Q=8, fr=1e9,
-)
+# Load the impedance
+data = np.loadtxt("examples/data/002_impedance_acceleratorCavity_partially_decayed.txt")
+frequency = data[:, 0] * 1e9  # Convert GHz to Hz
+impedance = data[:, 1] + 1j * data[:, 2]  # Ohm
 
 # Prepare the model
 model = iddefix.EvolutionaryAlgorithm(
-    frequency, impedance, plane="longitudinal",
+    frequency,
+    impedance,
+    plane="longitudinal",
+    wake_length=25.4,  # [m]
 )
-# For measured finite-wake data, set wake_length before optional baseline removal
-# model.remove_baseline()
-bounds = model.estimate_bounds(prominence=0.01, show_table=False, show_inspect=False)
-bounds.inspect()
+
+model.remove_baseline() # Remove numerical artifact drift
+bounds = model.estimate_bounds(
+    prominence=0.01, show_inspect=False, show_table=False,
+)
+bounds.inspect(show_bounds=True) # plot the peaks and bounds found
 bounds.to_table()
 
-# Fit the model, then refine it locally
+# Fit the model, then refine it locally with minimization
 model.downsample_data(samples=100, spacing="linear")
 model.run_cmaes(maxiter=200, popsize=20)
 model.run_minimization_algorithm()
 
 # Inspect the fit in both domains
 fig, axes = model.plot_resonator_components(function="impedance", type="abs")
-time = np.linspace(-0.1e-9, 20e-9, 1001)  # Seconds from the bunch center
-fig, axes = model.plot(time, function="wake potential", sigma=10e-12)
+time = np.linspace(-0.1e-9, 20e-9, 1001)  # [s] from the bunch center
+fig, axes = model.plot(time, function="wake potential", sigma=50e-12)
 
+# Reconstruct the analytic impedance, wake or wake potential
+impedance = model.get_impedance(frequency) # fully decayed
+impedance_pd = model.get_impedance(frequency, wake_length=model.wake_length) # partially decayed
+wake_function = model.get_wake(time)
+wake_potential = model.get_wake_potential(time, sigma=50e-12) # bunch sigma in [s]
 ```
 
 `estimate_bounds()` sets the resonator count, bound pairs, and starting
 estimates on the model. By default, it also displays the estimated components
-and a table; the example disables these displays. The estimator is available
+and a table; this example calls `inspect()` and `to_table()` explicitly instead. The estimator is available
 as `model.bounds` (`model.smart_bounds` is an alias).
 
 Local refinement with `model.run_minimization_algorithm()` is optional.
@@ -208,13 +217,25 @@ mode manually, provide its parameters and finite bounds for later fitting:
 
 ```python
 model.add_resonator(
-    Rs=100, Q=5, fres=2e9,
+    Rs=100, Q=5, fr=2e9,
     parameter_bounds=[(0, 1000), (0.1, 100), (1.5e9, 2.5e9)],
 )
 ```
 
 A manually added mode detaches the peak estimator because its peak list no
 longer describes the model. Existing fitted parameters remain available.
+
+## Evaluating the fitted model
+
+Use `get_impedance(frequency)`, `get_wake(time)`, or
+`get_wake_potential(time, sigma=sigma)` to evaluate the fitted resonators on
+your chosen grid. Frequency is in Hz, and time and `sigma` are in seconds.
+See [input domains and units](#input-domains-and-units) for output units.
+
+`get_impedance()` returns fully decayed impedance by default. Pass
+`wake_length=model.wake_length` to use the finite wake length configured for
+the fit. The getters prefer local minimization results when available. Pass
+`use_minimization=False` to use the evolutionary results.
 
 ## Plotting fitted functions
 
@@ -265,6 +286,68 @@ plt.show()
 The existing `figsize`, `dpi`, `cmap`, line-style dictionaries, and additional
 Matplotlib subplot arguments remain available. Individual magnitudes do not
 necessarily sum to the magnitude of the total complex impedance.
+
+## Saving data and fitted parameters
+
+Use **`save_txt()`** to evaluate a fitted function and save its arrays with
+column units and metadata. Supply a new grid, or omit it to use the stored grid
+for that function.
+
+```python
+# Export functions from the same fitted resonator model
+model.save_txt("impedance.txt", frequency, function="impedance")
+model.save_txt("wake.txt", time, function="wake")
+model.save_txt("wake_potential.txt", time, function="wake_potential", sigma=50e-12)
+
+# Use the simulated wake length for a finite-wake impedance export
+model.save_txt(
+    "finite_impedance.txt", frequency,
+    function="impedance", wake_length=model.wake_length,
+)
+```
+
+- **Function:** defaults to the fitting domain; `"wake function"` and `"wake potential"` are also accepted
+- **Evaluation:** uses the public getters, including their caching of missing grids and wake arrays
+- **Parameters:** prefer the locally refined fit; set `use_minimization=False` for the evolutionary result
+- **Impedance:** fully decayed by default, following `get_impedance()`; pass a length in metres for finite-wake data
+- **Potential:** `sigma` is in seconds; omitted values use the stored duration or 1e-10 s
+- **Header:** records the function, plane, parameter stage, and settings actually used; extra notes go in `header`
+
+You can still export **supplied arrays** without fitted parameters. Column
+labels describe their units; they do not convert the values. Metadata identifies
+these arrays as supplied data rather than model output.
+
+```python
+model.save_txt(
+    "simulation.txt", frequency, impedance,
+    x_name="Frequency [Hz]", y_name="Impedance [Ohm]",
+    header="Source: cavity simulation",
+)
+frequency_loaded, impedance_loaded = model.read_txt("simulation.txt")
+```
+
+For **selected columns**, pass `usecols` and `as_dict=True`. Dictionary keys
+follow the selected unit labels and column order. Missing or duplicate labels
+use numeric keys so every column is retained. Tuple output requires at least
+two selected columns. For external files, set `skiprows` to the number of
+leading rows to skip; `skiprows=0` suffices when headers are `#` comments.
+
+Use **`save_resonator_parameters()`** for the parameter table instead of sampled
+data. It includes the plane's shunt-impedance units and available uncertainties,
+using **17 significant digits** to preserve float64 values.
+
+```python
+model.save_resonator_parameters("resonators.md")
+with open("resonators.md", encoding="utf-8") as file:
+    model.load_resonator_parameters(file.read())
+```
+
+**Extensions:** existing suffixes such as `.txt`, `.dat`, and `.md` are preserved.
+If no extension is supplied, both export methods add `.txt`.
+The extension does not change the output format: `save_txt()` writes numerical
+columns, while `save_resonator_parameters()` writes a pipe-separated table.
+`read_txt()` loads numerical columns without restoring metadata to the model.
+The parameter loader takes **file contents**, rather than a filename.
 
 ## Uncertainties
 

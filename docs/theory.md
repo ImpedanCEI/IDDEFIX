@@ -775,7 +775,7 @@ $$
 \hat a=\frac{\Re\left[\sum_f K(f)^* Z(f)\right]}{\sum_f |K(f)|^2}.
 $$
 
-For baseline removal in EA, see the [workflow guide](smartbounds.md#baseline-correction).
+For baseline removal in EA, see the [workflow guide](usersguide.md#baseline-correction).
 EA corrects its fitting data; a standalone SmartBounds correction changes only
 its peak-analysis trace. The linear-ramp model must be distinguishable from
 the physical impedance.

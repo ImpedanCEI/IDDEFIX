@@ -17,20 +17,18 @@ The package provides:
 
 ## Getting started
 
-Start with the [EA fitting workflow](smartbounds.md#recommended-workflow).
+Start with the [EA fitting workflow](usersguide.md#recommended-workflow).
 It contains a runnable example using `EvolutionaryAlgorithm`,
 `estimate_bounds()`, a solver, and `plot()`. Separate sections cover input
 units, baseline correction, manual bounds, and model editing.
 
 The [public API](iddefix.rst) describes arguments and defaults. The
 [theory guide](theory.md) collects the resonator and peak-estimation formulas.
-Direct `SmartBoundDetermination` use is an advanced option for interactive
-selection or standalone analysis.
 
 ```{toctree}
 :caption: User guide
 :maxdepth: 2
-smartbounds.md
+usersguide.md
 theory.md
 iddefix.rst
 ```
