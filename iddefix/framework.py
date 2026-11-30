@@ -2992,69 +2992,6 @@ class EvolutionaryAlgorithm:
 
         return lower_bound, upper_bound
 
-    def get_impedance_from_fft(
-        self,
-        time_data: ArrayLike | None = None,
-        wake_data: ArrayLike | None = None,
-        fmax: float = 3e9,
-        samples: int = 1001,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Transform a fitted wake with the legacy FFT convention.
-
-        Parameters
-        ----------
-        time_data : array_like or None, optional
-            Time grid [s]. None uses the model's stored time grid.
-        wake_data : array_like or None, optional
-            Legacy argument; currently ignored in favor of the fitted wake.
-        fmax : float, optional
-            Upper transform frequency [Hz].
-        samples : int, optional
-            Zero-padding resolution. Default is 1001.
-
-        Returns
-        -------
-        frequency, spectrum : ndarray
-            Nonnegative frequencies [Hz] and the legacy FFT spectrum.
-
-        Notes
-        -----
-        ``time_data`` [s] defaults to the stored grid; it must be uniformly spaced.
-        ``fmax`` [Hz] and ``samples`` control the cutoff and zero-padding resolution.
-        Returns (frequency, spectrum). The ``wake_data`` argument is currently
-        ignored: this method always evaluates the fitted wake on the stored grid.
-
-        This legacy path uses spatial FFT scaling and additional plane-dependent
-        sign factors. For analytic impedance in the model's physical units, use
-        ``get_impedance``. For an explicit transform, use ``compute_fft`` on
-        ``model.get_wake(time) / c`` and multiply by 1j for the transverse convention.
-        """
-        # Check for time data
-        if time_data is None:
-            if self.time_data is None:
-                raise AttributeError("Provide time data array")
-            time_data = self.time_data
-        else:
-            if self.time_data is None:
-                self.time_data = time_data
-
-        wake_data = self.get_wake(self.time_data)
-
-        f, Z = compute_fft(
-            data_time=time_data,
-            data_wake=wake_data,
-            fmax=fmax,
-            samples=samples,
-        )
-
-        # Apply convention
-        if self.plane == "transverse":
-            Z *= -1j
-        elif self.plane == "longitudinal":
-            Z *= -1.0
-
-        return f, Z
-
     def get_extrapolated_wake(
         self,
         new_end_time: float | None = None,
