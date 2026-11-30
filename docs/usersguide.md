@@ -287,6 +287,43 @@ The existing `figsize`, `dpi`, `cmap`, line-style dictionaries, and additional
 Matplotlib subplot arguments remain available. Individual magnitudes do not
 necessarily sum to the magnitude of the total complex impedance.
 
+## Transforming wakes and impedance with Neffint
+
+Use these transforms when you have sampled data and want to work in the other
+domain. They accept increasing, nonuniform input grids and evaluate on the
+output grid you supply.
+
+- **Impedance to wake:** use `compute_ineffint()` with frequency in Hz
+- **Wake to impedance:** use `compute_neffint()` with time in seconds and a point-charge wake in V/C or V/C/m
+- **Plane:** set `plane="transverse"` for transverse data. Both wrappers apply the plane convention internally
+
+```python
+# Reconstruct the transverse point-charge wake on a time grid [s]
+time, wake = iddefix.compute_ineffint(
+    frequency, impedance, times=time, plane="transverse", adaptative=False,
+)
+
+# Evaluate the wake's impedance on the requested frequency grid [Hz]
+frequency, reconstructed = iddefix.compute_neffint(
+    time, wake, frequencies=frequency, plane="transverse", adaptative=False,
+)
+```
+
+Use `adaptative=False` to integrate the supplied samples directly. The default
+`adaptative=True` refines the grid using interpolated data. Reconstructing in
+both directions can give different results because the input bandwidth,
+time window, and sampling are finite.
+
+For the inverse transform, use **`fmax` and `rolloff`** to soften the upper
+frequency edge. For example, `fmax=70e9, rolloff=30/70` tapers from 70 to
+100 GHz. If the taper extends beyond the table, it applies the same cosine
+weight to the last complex impedance value beyond the final sample. This assumes a continuation beyond the table, so check its effect on
+the short-range wake. Use `enforce_causality=True` to set negative-time
+samples to zero after inversion.
+
+See [Neffint transforms in the theory guide](theory.md#neffint-transforms)
+for conventions and numerical limits.
+
 ## Saving data and fitted parameters
 
 Use **`save_txt()`** to evaluate a fitted function and save its arrays with

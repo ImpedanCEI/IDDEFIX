@@ -404,11 +404,49 @@ pass $x_n=w_u(t_n)/c$ to approximate the time integral above. The phase factor
 $e^{-2\pi i f_k t_0}$ restores the physical origin of the samples because
 `numpy.fft.fft` treats the first array element as if it occurred at $t=0$.
 
-#### Finite wakes
+### Neffint transforms
 
-The transverse convention requires the additional factor $i$. The transverse
-relation applies at nonzero frequency because IDDEFIX defines $Z_\perp(0)=0$.
-Since the wakes are causal, a wake truncated at $T$ gives
+[Neffint](https://github.com/neffint/neffint) uses Filon-type Fourier integration
+on nonuniform grids. See the [upstream Neffint documentation](https://neffint.readthedocs.io/en/latest/)
+for its integration and interpolation methods.
+
+IDDEFIX wraps the integrator in two directions:
+
+- **`compute_neffint()`** integrates the sampled point-charge wake and returns complex impedance. Pass the wake in V/C or V/C/m directly
+- **`compute_ineffint()`** integrates the supplied nonnegative-frequency impedance and returns a real point-charge wake. It uses conjugate symmetry to account for negative frequencies
+
+With the plane factor $\kappa_u$ defined above, the inverse over a band
+$[f_{\min},f_{\max}]$ is
+
+$$
+w_u(t)=2\operatorname{Re}
+\int_{f_{\min}}^{f_{\max}}
+\frac{Z_u(f)}{\kappa_u}e^{2\pi i f t}\,df.
+$$
+
+Both wrappers apply the plane factors internally. The inverse assumes the
+spectrum supplied to it is the spectrum to integrate. A sharp band edge can
+produce ringing, especially near a wake discontinuity. A finite input wake
+window likewise affects forward impedance. Adaptive refinement works from
+interpolated samples, so its accuracy still depends on the original data.
+
+**Frequency taper.** For the inverse transform, a positive rolloff $r$ leaves
+the spectrum unchanged through $f_0$ (the `fmax` argument) and multiplies it above that point
+by the cosine weight
+
+$$
+\frac{1}{2}\left[1+\cos\left(\pi\frac{f-f_0}{f_1-f_0}\right)\right],
+\qquad f_1=f_0(1+r).
+$$
+
+The integral ends at $f_1$. Beyond the last tabulated frequency, the taper
+applies the same cosine weight to the last complex impedance value.
+Tapering can reduce ringing and change the reconstructed short-range wake.
+Causality enforcement clips the negative-time result after integration.
+
+### Finite wakes
+
+Since point-charge wakes are causal, a wake truncated at $T$ gives
 
 $$
 Z_{u,T}(\omega)=

@@ -389,6 +389,9 @@ def compute_ineffint(
     plane: str = "longitudinal",
     error: str = "Abs",
     enforce_causality: bool = False,
+    *,
+    fmax: float | None = None,
+    rolloff: float = 0.0,
 ) -> tuple[ArrayLike, np.ndarray]:
     """Compute a wake from impedance using Neffint's Fourier integration.
 
@@ -423,6 +426,14 @@ def compute_ineffint(
         If ``True``, set returned wake samples at ``times < 0`` to zero. The
         sample at ``t = 0`` is retained. If ``False``, print a yellow warning
         when any negative-time wake sample is nonzero. Defaults to ``False``.
+    fmax : float or None, optional
+        Upper integration frequency [Hz] when rolloff is zero. With a positive
+        rolloff, this is the start of the taper. None uses the supplied band.
+    rolloff : float, optional
+        Relative width of a cosine taper. The impedance reaches zero at
+        ``fmax * (1 + rolloff)``. A positive value requires fmax. If the taper ends beyond
+        the table, it applies the same cosine weight to the last complex
+        impedance value at those frequencies. Default is zero.
 
     Returns
     -------
@@ -435,6 +446,8 @@ def compute_ineffint(
     ------
     ImportError
         If Neffint is not installed.
+    ValueError
+        If fmax or rolloff is invalid.
 
     Notes
     -----
@@ -451,6 +464,32 @@ def compute_ineffint(
                            > pip install neffint"
         )
     from scipy.interpolate import interp1d
+
+    # Apply the rolloff after fmax
+    if not np.isfinite(rolloff) or rolloff < 0 or (rolloff > 0 and fmax is None):
+        raise ValueError(
+            "rolloff must be finite and nonnegative and requires fmax when positive"
+        )
+    if fmax is not None:
+        frequency = np.asarray(data_freq)
+        cutoff = fmax * (1 + rolloff)
+        if not np.isfinite(cutoff) or not max(0, frequency[0]) < fmax <= frequency[-1]:
+            raise ValueError("fmax must lie within the supplied frequency band")
+
+        # Keep the table samples and add the taper boundaries
+        band = frequency[frequency < cutoff]
+        data_freq = np.union1d(band, [fmax, cutoff])
+        if cutoff > frequency[-1]:
+            tail = np.linspace(frequency[-1], cutoff, 65)
+            data_freq = np.union1d(data_freq, tail)
+
+        # Interpolate inside the table and hold the last value beyond it
+        data_impedance = np.interp(data_freq, frequency, data_impedance)
+
+        if cutoff > fmax:
+            tapered = data_freq > fmax
+            phase = (data_freq[tapered] - fmax) / (cutoff - fmax)
+            data_impedance[tapered] *= 0.5 * (1 + np.cos(np.pi * phase))
 
     if not adaptative:
         wake = neffint.fourier_integral_fixed_sampling(
@@ -482,6 +521,11 @@ def compute_ineffint(
             bisection_mode_condition=None,  # None (the default) here gives only logarithmic bisection when adding internal points
             max_iterations=10000,
         )
+
+        # Keep only samples within the integration band after adaptive refinement
+        if fmax is not None:
+            band = (frequencies >= data_freq[0]) & (frequencies <= cutoff)
+            frequencies, impedance = frequencies[band], impedance[band]
 
         wake = neffint.fourier_integral_fixed_sampling(
             times=times,

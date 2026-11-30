@@ -45,6 +45,79 @@ def test_fft_preserves_time_origin_phase(time_origin, debug_plot):
     np.testing.assert_allclose(shifted_impedance, expected, rtol=1e-12, atol=1e-12)
 
 
+@pytest.mark.parametrize("adaptative", [False, True])
+def test_ineffint_rolloff(adaptative, monkeypatch):
+    """Integrate the tapered spectrum, including both interpolated boundaries."""
+    import neffint
+
+    def refine(initial_frequencies, func, **kwargs):
+        # Simulate adaptive sampling beyond the requested integration band
+        grid = np.r_[initial_frequencies, 10e9]
+        values = func(grid)
+        values[-1] = 100
+        return grid, values
+
+    monkeypatch.setattr(neffint, "improve_frequency_range", refine)
+    frequency = np.array([0, 1, 2, 3, 4, 5]) * 1e9
+    impedance = np.full(frequency.size, 2 + 3j)
+    times = np.array([0.2e-9, 0.4e-9])
+    _, actual = iddefix.compute_ineffint(
+        frequency,
+        impedance,
+        times=times,
+        plane="transverse",
+        adaptative=adaptative,
+        fmax=2.5e9,
+        rolloff=0.8,
+    )
+
+    reference_frequency = np.array([0, 1, 2, 2.5, 3, 4, 4.5]) * 1e9
+    reference_weights = [1, 1, 1, 1, (1 + 2**-0.5) / 2, (1 - 2**-0.5) / 2, 0]
+    _, expected = iddefix.compute_ineffint(
+        reference_frequency,
+        (2 + 3j) * np.asarray(reference_weights),
+        times=times,
+        plane="transverse",
+        adaptative=False,
+    )
+    np.testing.assert_allclose(actual, expected)
+    np.testing.assert_array_equal(impedance, np.full(frequency.size, 2 + 3j))
+
+
+@pytest.mark.parametrize("start", [1.5, 2.0])
+def test_ineffint_rolloff_beyond_table(start):
+    """The extended wake integrates the last complex value with a cosine taper."""
+    from scipy.integrate import quad
+
+    frequency = np.linspace(0, 2e9, 41)
+    impedance = np.full(frequency.size, 2 + 3j)
+    times = np.array([0.1e-9, 0.2e-9])
+    _, wake = iddefix.compute_ineffint(
+        frequency,
+        impedance,
+        times=times,
+        plane="transverse",
+        adaptative=False,
+        fmax=start * 1e9,
+        rolloff=3 / start - 1,
+    )
+
+    def integrand(f_ghz, time):
+        weight = (
+            1
+            if f_ghz <= start
+            else 0.5 * (1 + np.cos(np.pi * (f_ghz - start) / (3 - start)))
+        )
+        return weight * np.imag((2 + 3j) * np.exp(2j * np.pi * f_ghz * 1e9 * time))
+
+    expected = [
+        2e9 * quad(integrand, 0, 3, args=(time,), points=[start, 2])[0]
+        for time in times
+    ]
+    np.testing.assert_allclose(wake, expected, rtol=1e-3)
+    np.testing.assert_array_equal(impedance, np.full(frequency.size, 2 + 3j))
+
+
 def test_ineffint_can_enforce_causality(monkeypatch):
     """Causal mode zeros negative-time wake samples but retains t=0."""
     import neffint
