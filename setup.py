@@ -27,7 +27,7 @@ setup(
     download_url="https://pypi.python.org/pypi/iddefix",
     project_urls={
         "Bug Tracker": "https://github.com/ImpedanCEI/IDDEFIX/issues",
-        "Documentation": "https://iddefix.readthedocs.io/en/latest/.html",
+        "Documentation": "https://iddefix.readthedocs.io/en/latest/",
         "Source Code": "https://github.com/ImpedanCEI/IDDEFIX/",
     },
     packages=find_packages(),
