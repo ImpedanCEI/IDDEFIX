@@ -224,6 +224,105 @@ def test_save_requires_valid_data(tmp_path, kwargs):
     assert not output.exists()
 
 
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("with_uncertainties", [False, True])
+@pytest.mark.parametrize("use_minimization", [False, True])
+def test_save_parameters_roundtrip(
+    tmp_path, plane, with_uncertainties, use_minimization
+):
+    """Parameter tables preserve float64 values and matching uncertainties exactly."""
+    model = _model(plane=plane)
+    values = np.array(
+        [
+            np.nextafter(100.0, np.inf),
+            0.49999999999999994,
+            np.nextafter(1e9, np.inf),
+            -np.nextafter(10.0, np.inf),
+            0.5000000000000001,
+            np.nextafter(1.5e9, np.inf),
+        ]
+    )
+    errors = np.linspace(0.012345678901234567, 0.04567890123456789, 6)
+    model.evolutionParameters = values
+    model.minimizationParameters = values * np.tile([2.0, 1.0, 1.0], 2)
+    model.evolutionParametersUncertainties = errors if with_uncertainties else None
+    model.minimizationParametersUncertainties = (
+        2 * errors if with_uncertainties else None
+    )
+    filename = tmp_path / "resonators"
+    model.save_resonator_parameters(filename, use_minimization=use_minimization)
+    table = (tmp_path / "resonators.txt").read_text(encoding="utf-8")
+    loaded = _model(plane=plane)
+    loaded.load_resonator_parameters(table)
+    expected = (
+        model.minimizationParameters if use_minimization else model.evolutionParameters
+    )
+    np.testing.assert_array_equal(loaded.minimizationParameters, expected)
+    if with_uncertainties:
+        expected_errors = (
+            model.minimizationParametersUncertainties
+            if use_minimization
+            else model.evolutionParametersUncertainties
+        )
+        np.testing.assert_array_equal(
+            loaded.minimizationParametersUncertainties, expected_errors
+        )
+    else:
+        assert np.all(loaded.minimizationParametersUncertainties == 0)
+    units = "Ohm" if plane == "longitudinal" else "Ohm/m"
+    assert f"Rs [{units}]" in table
+
+
+@pytest.mark.parametrize("extension", ["", ".txt", ".dat", ".md"])
+@pytest.mark.parametrize("export", ["data", "parameters"])
+def test_export_extensions(tmp_path, extension, export):
+    """Both exporters default to .txt and preserve explicit extensions."""
+    model = _model()
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    filename = tmp_path / f"export{extension}"
+    output = tmp_path / f"export{extension or '.txt'}"
+    if export == "data":
+        model.save_txt(str(filename))
+        frequency, impedance = model.read_txt(str(output))
+        np.testing.assert_array_equal(frequency, model.frequency_data)
+        np.testing.assert_allclose(impedance, model.get_impedance())
+    else:
+        model.save_resonator_parameters(str(filename))
+        restored = _model()
+        restored.load_resonator_parameters(output.read_text(encoding="utf-8"))
+        np.testing.assert_array_equal(
+            restored.minimizationParameters, model.minimizationParameters
+        )
+    assert list(tmp_path.iterdir()) == [output]
+
+
+@pytest.mark.parametrize("export", ["data", "parameters"])
+@pytest.mark.parametrize("filename", ["export", ".export", "export.dat"])
+def test_export_in_dotted_directory(tmp_path, export, filename):
+    """Directory dots and leading filename dots are not extension separators."""
+    directory = tmp_path / "simulation.v1"
+    directory.mkdir()
+    model = _model()
+    model.load_resonator_parameters("1 | 100 | 3 | 1e9\n2 | 200 | 5 | 1.5e9")
+    output = directory / filename
+    if export == "data":
+        model.save_txt(str(output))
+    else:
+        model.save_resonator_parameters(str(output))
+    expected = directory / (
+        filename if filename.endswith(".dat") else filename + ".txt"
+    )
+    assert list(directory.iterdir()) == [expected]
+
+
+def test_save_parameters_requires_fit(tmp_path):
+    """Saving an unfitted parameter table raises instead of writing an empty file."""
+    model = _model()
+    with pytest.raises(ValueError):
+        model.save_resonator_parameters(tmp_path / "resonators.txt")
+    assert not list(tmp_path.iterdir())
+
+
 # Text import
 @pytest.mark.parametrize(
     "usecols, keys, expected",

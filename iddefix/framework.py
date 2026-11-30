@@ -1797,6 +1797,70 @@ class EvolutionaryAlgorithm:
             ]
             display_resonator_table(rows, minimum_widths=minimum_widths, colors=colors)
 
+    def save_resonator_parameters(
+        self, filename: str, use_minimization: bool = True
+    ) -> None:
+        """Save fitted parameters and available uncertainties at full precision.
+
+        Parameters
+        ----------
+        filename : str
+            Output filename. Add ``.txt`` only when no extension is supplied;
+            existing extensions are preserved.
+        use_minimization : bool, optional
+            Prefer minimization results when available. False selects evolution
+            results. Default is True.
+
+        Raises
+        ------
+        ValueError
+            If the selected fitted parameters are unavailable.
+
+        Notes
+        -----
+        The pipe-separated table includes units and 17 significant digits for
+        each parameter and available standard deviation. Read the saved file
+        as UTF-8 and pass its contents to ``load_resonator_parameters``.
+        This preserves float64 values, unlike the rounded display table.
+        The filename extension does not change the table format.
+        """
+        # Select parameters and uncertainties from the same fitted stage
+        if use_minimization and self.minimizationParameters is not None:
+            parameters = self.minimizationParameters
+            uncertainties = self.minimizationParametersUncertainties
+        else:
+            parameters = self.evolutionParameters
+            uncertainties = self.evolutionParametersUncertainties
+        if parameters is None:
+            raise ValueError("No resonator parameters are available")
+
+        # Keep units in the header and full precision in each table cell
+        units = "Ohm" if self.plane == "longitudinal" else "Ohm/m"
+        lines = [
+            f"Resonator | Rs [{units}] | Q | fr [Hz]",
+            "----------|-------------|---|--------",
+        ]
+        values = np.asarray(parameters).reshape(-1, 3)
+        errors = (
+            None if uncertainties is None else np.asarray(uncertainties).reshape(-1, 3)
+        )
+        for number, row in enumerate(values, start=1):
+            cells = [format(value, ".16e") for value in row]
+            if errors is not None:
+                cells = [
+                    f"{value} ± {error:.16e}"
+                    for value, error in zip(cells, errors[number - 1])
+                ]
+            lines.append(f"{number} | " + " | ".join(cells))
+
+        # Write the table using the filename provided by the caller
+        filename = str(filename)
+        basename = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        if "." not in basename.lstrip("."):
+            filename += ".txt"
+        with open(filename, "w", encoding="utf-8") as file:
+            file.write("\n".join(lines) + "\n")
+
     def load_resonator_parameters(
         self, table: str, use_minimization: bool = True
     ) -> None:
@@ -1812,13 +1876,15 @@ class EvolutionaryAlgorithm:
         Notes
         -----
         Accepts the ASCII or Markdown output of
-        ``display_resonator_parameters`` with or without uncertainties.
+        ``display_resonator_parameters`` or the full-precision text written by
+        ``save_resonator_parameters``, with or without uncertainties. Pass the
+        file contents, not its path.
         Missing uncertainties default to zero. Header and separator lines are
         optional. ANSI highlighting, including its visible ``␛``
         representation, is ignored. The number of rows must match
         ``N_resonators`` when specified; otherwise it is inferred from the table.
-        Printed values have limited precision, so the
-        original fit arrays remain preferable when available.
+        Displayed tables have limited precision; exported tables preserve the
+        original float64 parameters and available uncertainties.
 
         By default the values are stored as minimization results, which are
         selected by the impedance getters. Missing evolutionary parameters and
