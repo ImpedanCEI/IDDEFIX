@@ -3162,8 +3162,8 @@ class EvolutionaryAlgorithm:
             Prefer minimization parameters when available. False selects
             evolutionary results. Used only when y_data is omitted.
         header : str or None, optional
-            Additional text appended to the automatic header. Newlines create
-            separate comment lines.
+            Optional note written above the metadata. Newlines are replaced
+            with spaces.
 
         Raises
         ------
@@ -3173,9 +3173,8 @@ class EvolutionaryAlgorithm:
 
         Notes
         -----
-        Column labels occupy the first line for compatibility with ``read_txt``.
-        Additional comment lines record the function, plane, data source, and
-        settings used to evaluate the model. For supplied y_data, sigma and
+        After the optional note, one comment line records the function, plane,
+        and relevant settings. The next line contains the column labels. For supplied y_data, sigma and
         wake_length are recorded only when explicitly provided; their physical
         interpretation and units remain the caller's responsibility.
 
@@ -3213,14 +3212,11 @@ class EvolutionaryAlgorithm:
                 raise ValueError("wake_length must be finite and nonnegative")
 
         # Evaluate the fitted model with the public getters
-        stage = None
         if not supplied_data:
             if use_minimization and self.minimizationParameters is not None:
                 parameters = self.minimizationParameters
-                stage = "minimization"
             else:
                 parameters = self.evolutionParameters
-                stage = "evolution"
             if parameters is None:
                 raise ValueError("No resonator parameters are available")
             if function == "impedance":
@@ -3251,34 +3247,30 @@ class EvolutionaryAlgorithm:
             default_y_name = f"{quantity} [{units}]"
         x_name = default_x_name if x_name is None else x_name
         y_name = default_y_name if y_name is None else y_name
-        lines = [
-            f"{x_name}                    {y_name}",
-            "-" * 48,
-            f"function: {function}",
-            f"plane: {self.plane}",
-            "source: supplied data" if supplied_data else "source: fitted model",
-        ]
-        if stage is not None:
-            lines.extend([f"parameters: {stage}", f"resonators: {self.N_resonators}"])
+        metadata = [f"function: {function}", f"plane: {self.plane}"]
+        if not supplied_data:
+            metadata.append(f"resonators: {self.N_resonators}")
         if function == "impedance":
             if wake_length is not None:
-                lines.append(f"wake_length [m]: {float(wake_length)}")
-                lines.append("impedance: partially decayed")
+                metadata.append(f"wake_length [m]: {float(wake_length)}")
+                metadata.append("impedance: partially decayed")
             elif not supplied_data:
-                lines.append("impedance: fully decayed")
+                metadata.append("impedance: fully decayed")
         elif function == "wake potential" and sigma is not None:
-            lines.append(f"sigma [s]: {float(sigma)}")
-        if header:
-            lines.append(header)
+            metadata.append(f"sigma [s]: {float(sigma)}")
 
-        # File dump and extention handling
+        column_labels = f"{x_name}                    {y_name}"
+        file_header = "Model = " + " | ".join(metadata) + "\n" + column_labels
+
+        if header:
+            file_header = " ".join(header.splitlines()) + "\n" + file_header
+
+        # Add the default extension and write the file
         f_name = str(f_name)
         basename = f_name.replace("\\", "/").rsplit("/", 1)[-1]
         if "." not in basename.lstrip("."):
             f_name += ".txt"
-        np.savetxt(
-            f_name, np.c_[x_data, y_data], header="\n".join(lines), encoding="utf-8"
-        )
+        np.savetxt(f_name, np.c_[x_data, y_data], header=file_header, encoding="utf-8")
 
     def read_txt(
         self,
@@ -3303,7 +3295,7 @@ class EvolutionaryAlgorithm:
             order is preserved in the output and its labels.
         as_dict : bool, optional
             Return a dictionary of selected columns instead of the first two
-            arrays. Unique column labels are read from the first header line;
+            arrays. Unique column labels are read from the column header;
             otherwise, keys are the selected columns' positions (0, 1, ...).
 
         Returns
@@ -3366,6 +3358,12 @@ class EvolutionaryAlgorithm:
         # Read labels for dictionary output
         with open(txt, encoding="utf-8") as file:
             header = file.readline().strip().lstrip("#").strip()
+            metadata_prefixes = ("Model =", "Model: ", "metadata: ")
+            second_line = file.readline().strip().lstrip("#").strip()
+            if second_line.startswith(metadata_prefixes):
+                header = file.readline().strip().lstrip("#").strip()
+            elif header.startswith(metadata_prefixes):
+                header = second_line
             column_count = data.shape[1]
             if usecols is not None:
                 # Count all columns in the first data row

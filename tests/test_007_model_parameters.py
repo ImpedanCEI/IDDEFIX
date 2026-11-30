@@ -91,8 +91,13 @@ def test_save_model_functions(tmp_path, plane, function):
         units += "/m"
     columns = model.read_txt(output, as_dict=True)
     assert set(columns) == {x_label, f"{quantity}[{units}]"}
-    assert f"plane: {plane}" in output.read_text()
-    assert "source file: simulation.dat" in output.read_text()
+    note, metadata, labels, first_row = output.read_text().splitlines()[:4]
+    assert note == "# source file: simulation.dat"
+    assert f"plane: {plane}" in metadata
+    assert "source:" not in metadata
+    assert "parameters:" not in metadata
+    assert "[Hz]" in labels or "[s]" in labels
+    assert not first_row.startswith("#")
     np.testing.assert_array_equal(loaded_x, x_data)
     np.testing.assert_allclose(loaded_y, expected)
 
@@ -113,7 +118,7 @@ def test_save_impedance_convention(tmp_path):
     assert "wake_length [m]" not in full_file.read_text()
     saved_length = next(
         line.split(":", 1)[1]
-        for line in finite_file.read_text().splitlines()
+        for line in finite_file.read_text().splitlines()[0].split(" | ")
         if "wake_length [m]:" in line
     )
     assert float(saved_length) == model.wake_length
@@ -134,7 +139,7 @@ def test_save_potential_settings(tmp_path, stored_sigma, supplied_sigma):
     effective_sigma = 1e-10 if effective_sigma is None else effective_sigma
     metadata_sigma = next(
         line.split(":", 1)[1]
-        for line in output.read_text().splitlines()
+        for line in output.read_text().splitlines()[0].split(" | ")
         if "sigma [s]:" in line
     )
     assert float(metadata_sigma) == effective_sigma
@@ -174,7 +179,7 @@ def test_save_supplied_data(tmp_path):
     np.testing.assert_array_equal(y_data, [2 + 3j])
     assert set(columns) == {"f[GHz]", "Z[kOhm]"}
     text = output.read_text()
-    assert "source: supplied data" in text
+    assert "source:" not in text
     assert "fully decayed" not in text
     assert "wake_length [m]" not in text
     assert "parameters:" not in text

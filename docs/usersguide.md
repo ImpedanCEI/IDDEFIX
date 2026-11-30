@@ -311,11 +311,11 @@ model.save_txt(
 - **Parameters:** prefer the locally refined fit; set `use_minimization=False` for the evolutionary result
 - **Impedance:** fully decayed by default, following `get_impedance()`; pass a length in metres for finite-wake data
 - **Potential:** `sigma` is in seconds; omitted values use the stored duration or 1e-10 s
-- **Header:** records the function, plane, parameter stage, and settings actually used; extra notes go in `header`
+- **Header:** one metadata line records the function, plane, and relevant settings, followed by the column labels. Use `header` to add a note on a separate line above the metadata
 
 You can still export **supplied arrays** without fitted parameters. Column
-labels describe their units; they do not convert the values. Metadata identifies
-these arrays as supplied data rather than model output.
+labels describe their units. For supplied arrays, pass any relevant settings
+explicitly.
 
 ```python
 model.save_txt(
