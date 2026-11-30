@@ -56,12 +56,15 @@ for units, finite-wake impedance, and parameter selection.
 The [documentation](https://iddefix.readthedocs.io/) also includes the theory
 and generated public API reference.
 
-Check :file_folder: `examples/` for fitting and extrapolation examples
-* Analytical resonator initialization and fitting
-* Resonator fitting on longitudinal accelerator cavity simulation and extrapolation
-* Resonator fitting on longitudinal beam wire scanner simulation with coupled modes
-* Resonator fitting on transverse SPS transition data and extrapolation
-* Resonator fitting on transverse broadband (Q<0.5) Kicker data
+The `examples/` notebooks cover:
+
+- [001 — Analytical impedance: longitudinal and transverse](examples/001_analytic_impedance.ipynb)
+- [002 — Simulation data: finite-wake fitting and extrapolation](examples/002_simulation_extrapolation.ipynb)
+- [003 — SPS wire scanner: coupled longitudinal resonances](examples/003_SPS_beam_wire_scanner.ipynb)
+- [004 — SPS transitions: fit a dipolar wake potential or its impedance](examples/004_SPS_transitions.ipynb)
+- [005 — Neffint: numerical wake and impedance transforms](examples/005_neffint_transforms.ipynb)
+- [006 — SPS kickers: broadband dipolar impedance](examples/006_SPS_kickers.ipynb)
+- [007 — SPS resistive wall: iterative resonator fitting](examples/007_SPS_resistive_wall.ipynb)
 
 <img src="https://mattermost.web.cern.ch/files/4si7ipbezfyjdmd1zzr567hswh/public?h=2dcugjRruq3p9yEYea-9f1mXPfUbuujKRNh8dTA77a4"/>
 

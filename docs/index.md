@@ -37,18 +37,20 @@ iddefix.rst
 
 The notebooks below show complete fitting and extrapolation workflows.
 Their saved results are included in the documentation; the documentation
-build does not rerun the simulations or fits. Some notebooks demonstrate
-manual bounds or separate SmartBounds construction. For the recommended
-automatic workflow, follow the EA guide above.
+build does not rerun the simulations or fits. Fitting examples follow the EA
+workflow and offer DE or CMA-ES. Separate notebooks cover Neffint transforms
+and iterative minimization of smooth resistive-wall spectra.
 
 ```{toctree}
 :caption: Examples
 :maxdepth: 2
-examples/001_analytical_resonator
-examples/002_extrapolation_sim_data
-examples/003_beam_wire_scanner
-examples/004a_sps_transition_wake
-examples/004b_sps_transition_impedance
+examples/001_analytic_impedance
+examples/002_simulation_extrapolation
+examples/003_SPS_beam_wire_scanner
+examples/004_SPS_transitions
+examples/005_neffint_transforms
+examples/006_SPS_kickers
+examples/007_SPS_resistive_wall
 ```
 
 Source code and additional examples are available in the
