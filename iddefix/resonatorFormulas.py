@@ -238,19 +238,19 @@ class Wakes:
 
         Parameters
         ----------
-        times : ndarray
+        times : array_like
             Times [s] measured from the bunch center; positive times are behind it.
         Rs : float
             Shunt impedance [Ohm].
         Q : float
-            Quality factor for the analytic Gaussian expression. Use Q > 0.5;
-            its critical-damping limit is not implemented.
+            Positive quality factor, including overdamped and critical cases.
         fr : float
             Positive resonant frequency [Hz].
         sigma : float, optional
             RMS Gaussian bunch duration [s]. Default is 1e-10.
         use_mpmath : bool, optional
-            Use the optional mpmath backend. Default is False (NumPy/SciPy).
+            Use the optional mpmath backend for underdamped modes. Other
+            modes use NumPy/SciPy. Default is False.
 
         Returns
         -------
@@ -260,61 +260,89 @@ class Wakes:
 
         Notes
         -----
-        The Gaussian closed form follows Chao's Handbook, section 3.2, and the
+        Supports underdamped, critical, and overdamped modes. The Gaussian
+        closed form follows Chao's Handbook, section 3.2, and the
         resonator formulas in https://cds.cern.ch/record/192684/files/198812060.pdf.
         """
-        omegar = 2 * np.pi * fr
-        kr = omegar * (1 - 1 / (4 * Q**2)) ** 0.5
-        alphar = omegar / (2 * Q)
-        cstsin = -Rs * omegar**2 / (4 * Q**2 * kr)
-        cstcos = Rs * omegar / (2 * Q)
+        times = np.asarray(times, dtype=float)
+        omega_r = 2 * np.pi * fr
+        gaussian = np.exp(-(times**2) / (2 * sigma**2))
 
-        mpmath_is_installed = True
+        if Q == 0.5:
+            a = omega_r
+            argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+            # Use erfcx where the exponential and erfc would overflow separately
+            positive = argument >= 0
+            I_sigma = np.empty_like(times)
+            I_sigma[positive] = gaussian[positive] * sp.erfcx(argument[positive]) / 2
+            I_sigma[~positive] = (
+                np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                * sp.erfc(argument[~positive])
+                / 2
+            )
+            J_sigma = (times - a * sigma**2) * I_sigma + (
+                sigma / np.sqrt(2 * np.pi) * gaussian
+            )
+            Wpl = 2 * Rs * omega_r * (I_sigma - omega_r * J_sigma)
 
-        if use_mpmath:
-            try:
-                pass
-            except Exception:
-                raise ImportError(
-                    "mpmath is not installed. Please install it to use this function."
+        elif Q < 0.5:
+            B = omega_r / (2 * Q)
+            D = omega_r * np.sqrt(1 / (4 * Q**2) - 1)
+            fast_rate = B + D
+            slow_rate = omega_r**2 / fast_rate
+            I_values = []
+            for a in (slow_rate, fast_rate):
+                argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+                # Use erfcx where the exponential and erfc would overflow separately
+                positive = argument >= 0
+                I_sigma = np.empty_like(times)
+                I_sigma[positive] = (
+                    gaussian[positive] * sp.erfcx(argument[positive]) / 2
                 )
-                mpmath_is_installed = False
-
-        if use_mpmath and mpmath_is_installed:
-            from mpmath import erfc, exp, im, matrix, re
-
-            cst = exp((alphar**2 - kr**2) * sigma**2 / 2)
-            times_mp = matrix(times)
-            erfc_arg = -(times_mp - alphar * sigma**2 + 1j * kr * sigma**2) / (
-                np.sqrt(2) * sigma
+                I_sigma[~positive] = (
+                    np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                    * sp.erfc(argument[~positive])
+                    / 2
+                )
+                I_values.append(I_sigma)
+            I_minus, I_plus = I_values
+            Wpl = (
+                Rs * omega_r / (2 * Q * D) * (fast_rate * I_plus - slow_rate * I_minus)
             )
-            erfc_v = erfc_arg.apply(erfc)
-            arg_expo1 = -alphar * times_mp
-            expo1 = arg_expo1.apply(exp)
-            arg_expo2 = 1j * (kr * times_mp - alphar * kr * sigma**2)
-            expo2 = arg_expo2.apply(exp)
-            im_expo_erfc = matrix([im(ex * er) for (ex, er) in zip(expo2, erfc_v)])
-            re_expo_erfc = matrix([re(ex * er) for (ex, er) in zip(expo2, erfc_v)])
-            W = np.hstack(
-                [
-                    cst * ex1 * (cstsin * im_exr + cstcos * re_exr)
-                    for (ex1, im_exr, re_exr) in zip(expo1, im_expo_erfc, re_expo_erfc)
-                ]
-            )
+
         else:
-            cst = np.exp((alphar**2 - kr**2) * sigma**2 / 2)
-            erfc_v = sp.erfc(
-                -(times - alphar * sigma**2 + 1j * kr * sigma**2) / (np.sqrt(2) * sigma)
-            )
-            expo1 = np.exp(-alphar * times)
-            expo2 = np.exp(1j * (kr * times - alphar * kr * sigma**2))
-            W = (
-                cst
-                * expo1
-                * (cstsin * np.imag(expo2 * erfc_v) + cstcos * np.real(expo2 * erfc_v))
-            )
+            B = omega_r / (2 * Q)
+            C = omega_r * np.sqrt(1 - 1 / (4 * Q**2))
+            a = B - 1j * C
+            argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+            if use_mpmath:
+                from mpmath import erfc, exp, mpc, mpf
 
-        return W
+                a_mp = mpc(B, -C)
+                sigma_mp = mpf(sigma)
+                K_sigma = np.array(
+                    [
+                        exp(a_mp**2 * sigma_mp**2 / 2 - a_mp * time)
+                        * erfc((a_mp * sigma_mp**2 - time) / (np.sqrt(2) * sigma_mp))
+                        / 2
+                        for time in times
+                    ],
+                    dtype=complex,
+                )
+            else:
+                # Choose the stable form of the complex Gaussian convolution
+                positive = argument.real >= 0
+                K_sigma = np.empty_like(times, dtype=complex)
+                K_sigma[positive] = (
+                    gaussian[positive] * sp.wofz(1j * argument[positive]) / 2
+                )
+                K_sigma[~positive] = (
+                    np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                    - gaussian[~positive] * sp.wofz(-1j * argument[~positive]) / 2
+                )
+            Wpl = Rs * omega_r / Q * np.real((1 + 1j * B / C) * K_sigma)
+
+        return Wpl
 
     def n_Resonator_longitudinal_wake_potential(
         times: ArrayLike,
@@ -342,8 +370,8 @@ class Wakes:
         ``times`` is a NumPy time grid [s] about the bunch center. ``pars`` is a
         flat (Rs, Q, fr) vector or a dictionary of triples (Rs in Ohm, fr in Hz).
         ``sigma`` is the shared RMS bunch duration [s], default 1e-10.
-        Returns samples in V/C. Each mode uses Resonator_longitudinal_wake_potential;
-        its quality-factor restrictions apply to every mode.
+        Returns samples in V/C. Each mode uses Resonator_longitudinal_wake_potential,
+        including its overdamped and critical cases for every mode.
         """
         if type(pars) is dict:
             dict_params = pars
@@ -368,19 +396,19 @@ class Wakes:
 
         Parameters
         ----------
-        times : ndarray
+        times : array_like
             Times [s] measured from the bunch center; positive times are behind it.
         Rs : float
             Shunt impedance [Ohm/m].
         Q : float
-            Quality factor for the analytic Gaussian expression. Use Q > 0.5;
-            its critical-damping limit is not implemented.
+            Positive quality factor, including overdamped and critical cases.
         fr : float
             Positive resonant frequency [Hz].
         sigma : float, optional
             RMS Gaussian bunch duration [s]. Default is 1e-10.
         use_mpmath : bool, optional
-            Use the optional mpmath backend. Default is False (NumPy/SciPy).
+            Use the optional mpmath backend for underdamped modes. Other
+            modes use NumPy/SciPy. Default is False.
 
         Returns
         -------
@@ -390,59 +418,87 @@ class Wakes:
 
         Notes
         -----
-        The Gaussian closed form follows Chao's Handbook, section 3.2, and the
+        Supports underdamped, critical, and overdamped modes. The Gaussian
+        closed form follows Chao's Handbook, section 3.2, and the
         resonator formulas in https://cds.cern.ch/record/192684/files/198812060.pdf.
         """
+        times = np.asarray(times, dtype=float)
+        omega_r = 2 * np.pi * fr
+        gaussian = np.exp(-(times**2) / (2 * sigma**2))
 
-        omegar = 2 * np.pi * fr
-        kr = omegar * (1 - 1 / (4 * Q**2)) ** 0.5
-        alphar = omegar / (2 * Q)
+        if Q == 0.5:
+            a = omega_r
+            argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+            # Use erfcx where the exponential and erfc would overflow separately
+            positive = argument >= 0
+            I_sigma = np.empty_like(times)
+            I_sigma[positive] = gaussian[positive] * sp.erfcx(argument[positive]) / 2
+            I_sigma[~positive] = (
+                np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                * sp.erfc(argument[~positive])
+                / 2
+            )
+            J_sigma = (times - a * sigma**2) * I_sigma + (
+                sigma / np.sqrt(2 * np.pi) * gaussian
+            )
+            Wpt = 2 * Rs * omega_r**2 * J_sigma
 
-        mpmath_is_installed = True
-
-        if use_mpmath:
-            try:
-                pass
-            except Exception:
-                raise ImportError(
-                    "mpmath is not installed. Please install it to use this function."
+        elif Q < 0.5:
+            B = omega_r / (2 * Q)
+            D = omega_r * np.sqrt(1 / (4 * Q**2) - 1)
+            fast_rate = B + D
+            slow_rate = omega_r**2 / fast_rate
+            I_values = []
+            for a in (slow_rate, fast_rate):
+                argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+                # Use erfcx where the exponential and erfc would overflow separately
+                positive = argument >= 0
+                I_sigma = np.empty_like(times)
+                I_sigma[positive] = (
+                    gaussian[positive] * sp.erfcx(argument[positive]) / 2
                 )
-                mpmath_is_installed = False
+                I_sigma[~positive] = (
+                    np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                    * sp.erfc(argument[~positive])
+                    / 2
+                )
+                I_values.append(I_sigma)
+            I_minus, I_plus = I_values
+            Wpt = Rs * omega_r**2 / (2 * Q * D) * (I_minus - I_plus)
 
-        if use_mpmath and mpmath_is_installed:
-            from mpmath import erfc, exp, im, matrix
-
-            times_mp = matrix(times)
-            cst = (
-                Rs * omegar**2 / (2 * Q * kr) * exp((alphar**2 - kr**2) * sigma**2 / 2)
-            )
-            erfc_arg = -(times_mp - alphar * sigma**2 + 1j * kr * sigma**2) / (
-                np.sqrt(2) * sigma
-            )
-            erfc_v = erfc_arg.apply(erfc)
-            arg_expo1 = -alphar * times_mp
-            expo1 = arg_expo1.apply(exp)
-            arg_expo2 = 1j * (kr * times_mp - alphar * kr * sigma**2)
-            expo2 = arg_expo2.apply(exp)
-            im_expo_erfc = matrix([im(ex * er) for (ex, er) in zip(expo2, erfc_v)])
-            W = np.hstack(
-                [cst * ex1 * im_exr for (ex1, im_exr) in zip(expo1, im_expo_erfc)]
-            )
         else:
-            cst = (
-                Rs
-                * omegar**2
-                / (2 * Q * kr)
-                * np.exp((alphar**2 - kr**2) * sigma**2 / 2)
-            )
-            erf_v = sp.erf(
-                (times - alphar * sigma**2 + 1j * kr * sigma**2) / (np.sqrt(2) * sigma)
-            )
-            expo1 = np.exp(-alphar * times)
-            expo2 = np.exp(1j * (kr * times - alphar * kr * sigma**2))
-            W = cst * expo1 * np.imag(expo2 * (1 + erf_v))
+            B = omega_r / (2 * Q)
+            C = omega_r * np.sqrt(1 - 1 / (4 * Q**2))
+            a = B - 1j * C
+            argument = (a * sigma**2 - times) / (np.sqrt(2) * sigma)
+            if use_mpmath:
+                from mpmath import erfc, exp, mpc, mpf
 
-        return W
+                a_mp = mpc(B, -C)
+                sigma_mp = mpf(sigma)
+                K_sigma = np.array(
+                    [
+                        exp(a_mp**2 * sigma_mp**2 / 2 - a_mp * time)
+                        * erfc((a_mp * sigma_mp**2 - time) / (np.sqrt(2) * sigma_mp))
+                        / 2
+                        for time in times
+                    ],
+                    dtype=complex,
+                )
+            else:
+                # Choose the stable form of the complex Gaussian convolution
+                positive = argument.real >= 0
+                K_sigma = np.empty_like(times, dtype=complex)
+                K_sigma[positive] = (
+                    gaussian[positive] * sp.wofz(1j * argument[positive]) / 2
+                )
+                K_sigma[~positive] = (
+                    np.exp(a**2 * sigma**2 / 2 - a * times[~positive])
+                    - gaussian[~positive] * sp.wofz(-1j * argument[~positive]) / 2
+                )
+            Wpt = Rs * omega_r**2 / (Q * C) * np.imag(K_sigma)
+
+        return Wpt
 
     def n_Resonator_transverse_wake_potential(
         times: ArrayLike,
@@ -470,8 +526,8 @@ class Wakes:
         ``times`` is a NumPy time grid [s] about the bunch center. ``pars`` is a
         flat (Rs, Q, fr) vector or a dictionary of triples (Rs in Ohm/m, fr in Hz).
         ``sigma`` is the shared RMS bunch duration [s], default 1e-10.
-        Returns samples in V/C/m. Each mode uses Resonator_transverse_wake_potential;
-        its quality-factor restrictions apply to every mode.
+        Returns samples in V/C/m. Each mode uses Resonator_transverse_wake_potential,
+        including its overdamped and critical cases for every mode.
         """
         if type(pars) is dict:
             dict_params = pars
