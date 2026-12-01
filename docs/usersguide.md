@@ -56,6 +56,10 @@ impedance = model.get_impedance(frequency) # fully decayed
 impedance_pd = model.get_impedance(frequency, wake_length=model.wake_length) # partially decayed
 wake_function = model.get_wake(time)
 wake_potential = model.get_wake_potential(time, sigma=50e-12) # bunch sigma in [s]
+
+# Save the fitted wake and resonator parameters
+model.save_txt("cavity_wake.txt", time, function="wake")
+model.save_resonator_parameters("cavity_resonators.txt")
 ```
 
 `estimate_bounds()` sets the resonator count, bound pairs, and starting
