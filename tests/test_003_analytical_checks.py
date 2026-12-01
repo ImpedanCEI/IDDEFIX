@@ -68,7 +68,13 @@ class TestAnalyticalImpedance:
             compute_uncertainties=True,
         )
         cls.CMAES_model.run_cmaes(
-            maxiter=5000, popsize=50, sigma=0.6, verbose=False, restarts=3
+            # Resolve imaginary-part zero crossings in this exact-data check.
+            maxiter=5000,
+            popsize=50,
+            sigma=0.6,
+            verbose=False,
+            restarts=3,
+            tol=1e-8,
         )
         cls.CMAES_model.run_minimization_algorithm()
 
@@ -440,6 +446,20 @@ def test_partial_overdamped_wake_fft_matches_impedance(plane, debug_plot):
     _assert_complex_spectrum_matches(transformed[useful_band], analytical[useful_band])
 
 
+@pytest.mark.parametrize("Q", [0.1, 0.5, 3.0])
+def test_longitudinal_wake_origin(Q):
+    """The causal wake scales with Rs and has half its right-hand limit at zero."""
+    Rs, fr = 100.0, 1e9
+    times = np.array([-1e-12, 0.0, 1e-18])
+    wake = iddefix.Wakes.Resonator_longitudinal_wake(times, Rs, Q, fr)
+    doubled = iddefix.Wakes.Resonator_longitudinal_wake(times, 2 * Rs, Q, fr)
+
+    assert wake[0] == 0
+    assert wake[1] == pytest.approx(Rs * 2 * np.pi * fr / (2 * Q))
+    assert wake[2] == pytest.approx(2 * wake[1], rel=1e-6)
+    np.testing.assert_allclose(doubled, 2 * wake)
+
+
 @pytest.mark.parametrize(
     "wake",
     [
@@ -581,11 +601,22 @@ def test_low_q_longitudinal_dc_avoids_subtractive_cancellation():
     np.testing.assert_allclose(impedance[0], expected_dc, rtol=1e-14)
 
 
+# Gaussian wake potentials and deconvolution
 @pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
-@pytest.mark.parametrize("count", [1, 2])
-def test_analytical_wake_potential_deconvolves_to_impedance(plane, count, debug_plot):
+@pytest.mark.parametrize(
+    "resonators",
+    [
+        [(100, 2, 1e9)],
+        [(100, 2, 1e9), (50, 3, 1.4e9)],
+        [(100, 0.3, 1e9)],
+        [(100, 0.5, 1e9)],
+    ],
+)
+def test_analytical_wake_potential_deconvolves_to_impedance(
+    plane, resonators, debug_plot
+):
     """Deconvolution of the Gaussian wake potential recovers full impedance."""
-    model = _loaded_resonators(plane, [(100, 2, 1e9), (50, 3, 1.4e9)][:count])
+    model = _loaded_resonators(plane, resonators)
     sigma = 0.1e-9
     step = 4e-12
     times = (np.arange(7500) - 2500 + 0.5) * step
@@ -600,7 +631,7 @@ def test_analytical_wake_potential_deconvolves_to_impedance(plane, count, debug_
         frequency,
         recovered,
         analytical,
-        title=f"Full {plane} potential deconvolution ({count} resonator(s))",
+        title=f"Full {plane} potential deconvolution ({len(resonators)} resonator(s))",
         xlabel="Frequency [Hz]",
         ylabel="Z(f)",
         expected_label="Analytical impedance",
@@ -609,11 +640,22 @@ def test_analytical_wake_potential_deconvolves_to_impedance(plane, count, debug_
 
 
 @pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
-@pytest.mark.parametrize("count", [1, 2])
+@pytest.mark.parametrize(
+    "resonators",
+    [
+        [(100, 2, 1e9)],
+        [(100, 2, 1e9), (50, 3, 1.4e9)],
+        [(100, 0.3, 1e9)],
+        [(100, 0.5, 1e9)],
+        [(100, 0.3, 1e9), (50, 0.5, 1.4e9)],
+    ],
+)
 @pytest.mark.parametrize("kernel", ["scipy", "scipy_fft"])
-def test_full_wake_convolves_to_analytical_potential(plane, count, kernel, debug_plot):
+def test_full_wake_convolves_to_analytical_potential(
+    plane, resonators, kernel, debug_plot
+):
     """The analytical Gaussian potential agrees with public convolution."""
-    model = _loaded_resonators(plane, [(100, 2, 1e9), (50, 3, 1.4e9)][:count])
+    model = _loaded_resonators(plane, resonators)
     sigma = 0.1e-9
     step = 4e-12
     times = (np.arange(10000) - 5000 + 0.5) * step
@@ -626,7 +668,7 @@ def test_full_wake_convolves_to_analytical_potential(plane, count, kernel, debug
         potential_time[useful_window],
         numerical_potential[useful_window],
         analytical,
-        title=f"Full {plane} wake convolution ({count} resonator(s))",
+        title=f"Full {plane} wake convolution ({len(resonators)} resonator(s))",
         xlabel="Time [s]",
         ylabel="Wake potential",
         expected_label="Analytical wake potential",
@@ -634,6 +676,53 @@ def test_full_wake_convolves_to_analytical_potential(plane, count, kernel, debug
     relative_error = np.linalg.norm(numerical_potential[useful_window] - analytical)
     relative_error /= np.linalg.norm(analytical)
     assert relative_error < 1e-3
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+def test_wake_potential_is_continuous_at_critical_q(plane):
+    """Nearby damping regimes approach the critical Gaussian wake potential."""
+    times = np.linspace(-0.2e-9, 2e-9, 101)
+    formula = getattr(iddefix.Wakes, f"Resonator_{plane}_wake_potential")
+    critical = formula(times, 100, 0.5, 1e9, sigma=0.1e-9)
+    for Q in (0.499999, 0.500001):
+        nearby = formula(times, 100, Q, 1e9, sigma=0.1e-9)
+        assert np.linalg.norm(nearby - critical) / np.linalg.norm(critical) < 1e-4
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("Q", [1e-4, 0.1, 0.5, 0.500001, 1000.0])
+def test_wake_potential_matches_quadrature(plane, Q):
+    """Gaussian potentials agree with direct integration across all damping regimes."""
+    times = np.array([-1e-9, 0.0, 1e-9])
+    sigma = 1e-9
+    point_wake = getattr(iddefix.Wakes, f"Resonator_{plane}_wake")
+    potential = getattr(iddefix.Wakes, f"Resonator_{plane}_wake_potential")
+    expected = [
+        quad(
+            lambda time_ns: point_wake(np.array([time_ns * 1e-9]), 100, Q, 1e9)[0]
+            * np.exp(-0.5 * (time_ns - time / 1e-9) ** 2)
+            / np.sqrt(2 * np.pi),
+            0,
+            100,
+            points=[1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1, 10],
+        )[0]
+        for time in times
+    ]
+    with np.errstate(over="raise", invalid="raise", divide="raise"):
+        actual = potential(times, 100, np.float64(Q), 1e9, sigma=sigma)
+    np.testing.assert_allclose(actual, expected, rtol=1e-8)
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("Q", [0.500001, 2.0, 1000.0])
+def test_wake_potential_backends(plane, Q):
+    """The optional mpmath backend agrees with SciPy for underdamped modes."""
+    pytest.importorskip("mpmath")
+    times = np.array([-1e-9, 0.0, 1e-9])
+    potential = getattr(iddefix.Wakes, f"Resonator_{plane}_wake_potential")
+    scipy_values = potential(times, 100, Q, 1e9, sigma=1e-9)
+    mpmath_values = potential(times, 100, Q, 1e9, sigma=1e-9, use_mpmath=True)
+    np.testing.assert_allclose(scipy_values, mpmath_values, rtol=1e-8)
 
 
 def test_numpy_convolution_matches_scipy():
@@ -764,3 +853,58 @@ def test_wake_potential_deconvolves_back_to_wake(plane, debug_plot):
     )
     relative_error = np.linalg.norm(recovered - expected) / np.linalg.norm(expected)
     assert relative_error < 0.07
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("function", ["imp", "wake", "wake_potential"])
+def test_resonant_frequency_keyword(plane, function):
+    """All single-resonator formulas accept fr in Hz as a keyword."""
+    namespace = iddefix.Impedances if function == "imp" else iddefix.Wakes
+    formula = getattr(namespace, f"Resonator_{plane}_{function}")
+    x = (
+        np.linspace(0.1e9, 3e9, 101)
+        if function == "imp"
+        else np.linspace(-1e-9, 10e-9, 101)
+    )
+    options = {"sigma": 1e-10} if function == "wake_potential" else {}
+    expected = formula(x, 100, 3, 1e9, **options)
+    actual = formula(x, Rs=100, Q=3, fr=1e9, **options)
+    np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("wake_length", [None, 0.5])
+def test_impedance_frequency_alias(plane, wake_length):
+    """The deprecated keyword preserves both finite and fully decayed impedance."""
+    formula = getattr(iddefix.Impedances, f"Resonator_{plane}_imp")
+    frequency = np.linspace(0, 3e9, 101)
+    expected = formula(frequency, Rs=100, Q=3, fr=1e9, wake_length=wake_length)
+    with pytest.warns(DeprecationWarning) as caught:
+        actual = formula(
+            frequency, Rs=100, Q=3, resonant_frequency=1e9, wake_length=wake_length
+        )
+    assert caught[0].filename == __file__
+    np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+@pytest.mark.parametrize("keywords", [{}, {"fr": 1e9, "resonant_frequency": 1e9}])
+def test_impedance_frequency_arguments(plane, keywords):
+    """A frequency is required and ambiguous double specification is rejected."""
+    formula = getattr(iddefix.Impedances, f"Resonator_{plane}_imp")
+    with pytest.raises(TypeError):
+        formula(np.array([1e9]), Rs=100, Q=3, **keywords)
+
+
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+def test_impedance_preferred_frequency(plane):
+    """Preferred and positional calls preserve wake_length without deprecation warnings."""
+    import warnings
+
+    formula = getattr(iddefix.Impedances, f"Resonator_{plane}_imp")
+    frequency = np.linspace(0, 3e9, 101)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        expected = formula(frequency, Rs=100, Q=3, fr=1e9, wake_length=0.5)
+        actual = formula(frequency, 100, 3, 1e9, 0.5)
+    np.testing.assert_allclose(actual, expected)
