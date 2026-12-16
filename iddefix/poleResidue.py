@@ -216,8 +216,10 @@ class PoleResidue:
 
     def get_wake(self, time_data):
         """Time response ``h`` at ``time_data`` [s], zero for ``t < 0``:
-        the wake function for impedances. The delta functions of ``d`` and
-        ``e`` are not included."""
+        the wake function for impedances. At ``t = 0`` it takes half of the
+        limit ``t -> 0+``, like the resonator wakes (fundamental theorem of
+        beam loading). The delta functions of ``d`` and ``e`` are not
+        included."""
         t = np.asarray(time_data, dtype=float)
         wake = np.real(
             np.sum(
@@ -225,7 +227,7 @@ class PoleResidue:
                 axis=-1,
             )
         )
-        return np.where(t >= 0, wake, 0.0)
+        return np.where(t > 0, wake, np.where(t == 0, 0.5 * wake, 0.0))
 
     def to_resonator_parameters(self, display=True, to_markdown=False):
         """Resonator equivalent of the stable complex pole pairs.

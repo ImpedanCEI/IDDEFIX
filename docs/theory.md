@@ -605,9 +605,9 @@ $$
 
 and a real pole the pure exponential decay $r e^{pt}$. The polynomial terms
 become a delta function and its derivative at $t=0$. `PoleResidue.get_wake`
-evaluates the sum over the poles without the delta functions; at $t=0$ it
-returns the limit $t\to0^+$, whereas the resonator wake formulas take half of
-that value.
+evaluates the sum over the poles without the delta functions. At $t=0$ it
+takes half of the limit $t\to0^+$, like the resonator wake formulas
+(fundamental theorem of beam loading).
 
 For a Gaussian bunch of RMS duration $\sigma$ (see the
 [wake potential](#wake-potential-and-convolution)), each pole convolves to

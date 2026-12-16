@@ -124,6 +124,31 @@ def test_vector_fitting_recovers_resonators(plane):
     )
 
 
+@pytest.mark.parametrize("plane", ["longitudinal", "transverse"])
+def test_wake_matches_resonator_wake_at_and_before_zero(plane):
+    Rs, Q, fr = 1000.0, 20.0, 1e9
+    omega_r = 2 * np.pi * fr
+    alpha = omega_r / (2 * Q)
+    omega_d = np.sqrt(omega_r**2 - alpha**2)
+    pole = -alpha + 1j * omega_d
+    if plane == "longitudinal":
+        residue = Rs * alpha * (1 + 1j * alpha / omega_d)
+    else:
+        residue = -1j * Rs * alpha * omega_r / omega_d
+    model = PoleResidue(
+        plane=plane,
+        poles=[pole, pole.conjugate()],
+        residues=[residue, residue.conjugate()],
+    )
+
+    times = np.array([-1e-9, -1e-12, 0.0, 1e-12, 1e-10, 5e-9])
+    expected = WAKE[plane](times, [Rs, Q, fr])
+    np.testing.assert_allclose(
+        model.get_wake(times), expected, atol=1e-12 * np.max(np.abs(expected))
+    )
+    assert np.all(model.get_wake(times[:2]) == 0)
+
+
 def test_iterative_vector_fitting_and_display(capsys):
     impedance = IMPEDANCE["transverse"](FREQUENCIES, RESONATORS)
 
