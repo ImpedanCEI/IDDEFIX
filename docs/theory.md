@@ -575,7 +575,8 @@ $F$ is the response itself.
   the response far above the fitted band. A beam impedance has neither, so
   they are off by default.
 
-Because the response belongs to a real time signal, $F(-i\omega)=F(i\omega)^*$.
+Because $F$ is the transform of a real time response $h(t)$ (see
+[below](#wake-function-from-poles-and-residues)), $F(-i\omega)=F(i\omega)^*$.
 Complex poles and their residues therefore come in conjugate pairs
 $(p_n,r_n)$, $(p_n^*,r_n^*)$, real poles have real residues, and $d$, $e$ are
 real. A stable model has all poles in the left half-plane, $\operatorname{Re}p_n<0$.
@@ -687,9 +688,13 @@ a truncated mode is reduced to about $R_s(1-e^{-BT})$, and when $BT\lesssim1$
 its width is set by the record length $T$ rather than by $Q$. In this regime
 the data mainly determine $f_r$ and $R_s/Q$.
 
-The [Hann window](#hann-peak-detection) does not restore the poles. Its
-impedance $\frac12Z(f)+\frac14Z(f-f_H)+\frac14Z(f+f_H)$ contains every pole
-three times, at $p$ and $p\pm i\pi/T$.
+The [Hann window](#hann-peak-detection) does not restore the poles. Because
+$w(t)=\frac12+\frac14e^{i\pi t/T}+\frac14e^{-i\pi t/T}$ for $0\leq t\leq T$,
+it turns every mode $r e^{pt}$ into three, at $p$ and $p\pm i\pi/T$, which
+gives the windowed impedance $\frac12Z(f)+\frac14Z(f-f_H)+\frac14Z(f+f_H)$.
+For a truncated wake these three terms are truncated as well, so the data
+again have no poles. Since the window removes the jump at $T$, they are
+approximately three poles per mode.
 
 ### Other frequency-domain responses
 
@@ -708,10 +713,10 @@ $$
 p=-\frac{1}{\tau},\qquad r=\frac{\Delta\varepsilon}{\tau},
 $$
 
-and a complex pair is a Lorentz-type term. The time response $h(t)$ is then the
-susceptibility $\chi(t)$. Time-domain field solvers use the poles and residues
-directly, for example as auxiliary differential equations or recursive
-convolutions. A permeability $\mu(\omega)$ is treated in the same way.
+and a complex pair is a Lorentz-type term. Time-domain field solvers use the
+poles and residues directly, for example as auxiliary differential equations
+or recursive convolutions. A permeability $\mu(\omega)$ is treated in the same
+way.
 
 ### Physical properties
 
