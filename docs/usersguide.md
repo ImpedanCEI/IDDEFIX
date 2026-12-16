@@ -9,6 +9,9 @@ and plots together. The usual workflow is:
 4. Inspect the result with `model.plot()` or `model.plot_resonator_components()`
 5. Retrive the analytical wake function, wake potential or impedance
 
+For a fast pole-residue model without bounds, see
+[fitting with vector fitting](#fitting-with-vector-fitting).
+
 ## Recommended workflow
 
 This example fits longitudinal cavity impedance from a finite-wake simulation.
@@ -421,3 +424,120 @@ Applying bounds updates the model count and starting estimates and clears
 previous fits. If you edit a standalone estimator with `add_peak()` or
 `remove_peak()`, apply it again afterward. For its complete settings, see
 `SmartBoundDetermination` in the [API reference](iddefix.rst).
+
+## Fitting with vector fitting
+
+`PoleResidue` describes frequency-domain data as a sum of poles and residues
+and fits them with vector fitting. It needs no bounds or starting estimates
+and fits in milliseconds to a fraction of a second. Use it for a fast first
+model of fully decayed data, for broadband spectra such as a resistive wall,
+and for data that are not impedances, such as the permittivity of a
+material. For partially decayed wakes, fit the EA with `wake_length` instead
+(see [limitations](#limitations-of-vector-fitting)).
+
+This example fits the fully decayed cavity impedance:
+
+```python
+import numpy as np
+import iddefix
+
+# Load the impedance
+data = np.loadtxt("examples/data/002_impedance_acceleratorCavity_fully_decayed.txt")
+frequency = data[:, 0] * 1e9  # Convert GHz to Hz
+impedance = data[:, 1] + 1j * data[:, 2]  # Ohm
+
+# Fit poles and residues, adding poles until the error is below 1%
+model = iddefix.PoleResidue(plane="longitudinal")
+model.run_iterative_vector_fitting(
+    frequency, impedance, max_poles=20, error_limit=0.01,
+)
+
+# Resonator equivalent of the complex pole pairs
+parameters, mismatch = model.to_resonator_parameters()
+
+# Evaluate the model
+time = np.linspace(0, 50e-9, 1001)  # [s]
+impedance_fit = model.get_impedance(frequency)
+wake_function = model.get_wake(time)
+```
+
+The iterative fit tries 2, 4, 6, … poles and keeps the first model whose
+error is below `error_limit`; here it stops at 6 poles, which are three
+resonators. The error per number of poles is stored in `model.errors`. With a
+known model order, use `model.run_vector_fitting(frequency, impedance, n_poles=6)`,
+or pass your own starting poles in rad/s with `poles=`.
+
+The fitted model is stored in `model.poles`, `model.residues`,
+`model.direct_term`, and `model.proportional_term`. It can also be created
+directly from known values, for example
+`iddefix.PoleResidue(plane="transverse", poles=poles, residues=residues)`.
+See the [pole-residue formalism](theory.md#pole-residue-formalism) for the
+model and its relation to resonators, and the
+[vector fitting theory](theory.md#fitting-pole-residue-models-with-vector-fitting)
+for the algorithm.
+
+### Planes and other data
+
+- **Longitudinal and transverse**: set `plane` as for the EA. A transverse
+  impedance is fitted as $Z_\perp/i$, so the poles describe the wake directly
+- **Other data**: use `plane=None` for responses that are not impedances. The
+  model is then fitted to the data as they are, and the resonator conversion
+  is not available
+- **Polynomial terms**: `direct_term=True` and `proportional_term=True` add the
+  terms $d$ and $e\,s$. A beam impedance has neither, so both are off by
+  default. Enable `direct_term` for a material's high-frequency
+  permittivity $\varepsilon_\infty$
+
+### Weights and starting poles
+
+Without weights, the fit minimises the absolute error, which favours the
+largest values. For data that span several orders of magnitude, use relative
+weights:
+
+```python
+model.run_iterative_vector_fitting(
+    frequency, impedance, max_poles=30, error_limit=0.01, spacing="log",
+    weights=(1 / np.abs(impedance.real), 1 / np.abs(impedance.imag)),
+)
+```
+
+- **One array** weights the real and imaginary parts alike, for example
+  `1 / np.abs(impedance)`
+- **A tuple** `(real_weights, imaginary_weights)` weights them separately.
+  It always refers to the real and imaginary parts of the data you pass,
+  also in the transverse plane
+- **Spacing**: `spacing="log"` places the starting poles evenly on a
+  logarithmic frequency axis, which suits broadband data over many decades.
+  The default `"linear"` suits resonances spread over a linear band
+- **Error measure**: the iterative fit uses the same weights for its error,
+  so with relative weights `error_limit` is a relative error
+
+### Resonator parameters
+
+`to_resonator_parameters()` converts the stable complex pole pairs and returns
+a flat `(Rs, Q, fr)` array, sorted by frequency, together with the residue
+mismatch per resonator. The table uses the same layout as the EA. A
+mismatch near zero means the pole pair is a resonator; a large mismatch means
+the pair only approximates one. Real poles, including overdamped
+resonators, have no resonator equivalent and are left out; the table states
+how many were not shown.
+
+### Limitations of vector fitting
+
+- **Partially decayed wakes**: a truncated wake has no poles, so vector
+  fitting underestimates $R_s$ and $Q$ of modes that have not decayed. A Hann
+  window does not help, because it turns every mode into three poles. Use the
+  EA with `wake_length`
+- **Noise**: more poles always reduce the error. An `error_limit` below the
+  noise level adds poles that fit the noise
+- **Outside the band**: vector fitting does not enforce passivity or other
+  physical constraints. Evaluate the model over a wide band, for example
+  $\operatorname{Re}Z_\parallel\geq0$, before using it in a time-domain solver
+- **Several responses**: `PoleResidue` fits one response. To fit several
+  responses with shared poles, call `iddefix.vectorFitting.vector_fit`
+  directly
+
+The notebooks [008](examples/008_vector_fitting_impedances.ipynb) and
+[009](examples/009_vector_fitting_materials.ipynb) show these steps for
+impedances, including a comparison with the EA, and for the permittivity of
+water.

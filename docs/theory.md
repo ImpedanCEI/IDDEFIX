@@ -538,6 +538,199 @@ and the [Wakis physics guide](https://wakis.readthedocs.io/physicsguide.html#fro
 for the native definitions.
 ```
 
+## Pole-residue formalism
+
+A resonator is one particular rational function of frequency. The
+pole-residue model is the general form: any linear, causal response with a
+finite number of modes can be written as a sum of poles. IDDEFIX uses it in
+`PoleResidue`, both for impedances and for other frequency-domain data, such
+as the permittivity of a material.
+
+### Pole-residue model
+
+With $s=i\omega$, a response $F$ is modelled as
+
+$$
+F(s)=d+e\,s+\sum_{n=1}^{N}\frac{r_n}{s-p_n}.
+$$
+
+For an impedance in plane $u$, the model describes the transform of the wake,
+
+$$
+Z_u(\omega)=\kappa_u F(i\omega),
+$$
+
+with $\kappa_\parallel=1$ and $\kappa_\perp=i$ as in the
+[relations above](#wake-and-impedance). A transverse impedance is therefore
+fitted as $Z_\perp/i$. For data that are not impedances (`plane=None`),
+$F$ is the response itself.
+
+- **Poles** $p_n=-B_n+iC_n$ [rad/s] are the natural frequencies of the
+  system. $B_n$ is the damping rate and $C_n$ the angular frequency of the
+  oscillation. The poles are a property of the structure and are the same in
+  every response of it.
+- **Residues** $r_n$ [data unit/s] are the complex amplitudes with which each
+  pole appears in one particular response.
+- **Polynomial terms**: the constant $d$ and the proportional term $e$ describe
+  the response far above the fitted band. A beam impedance has neither, so
+  they are off by default.
+
+Because the response belongs to a real time signal, $F(-i\omega)=F(i\omega)^*$.
+Complex poles and their residues therefore come in conjugate pairs
+$(p_n,r_n)$, $(p_n^*,r_n^*)$, real poles have real residues, and $d$, $e$ are
+real. A stable model has all poles in the left half-plane, $\operatorname{Re}p_n<0$.
+
+### Wake function from poles and residues
+
+With the Fourier convention of IDDEFIX, a causal exponential transforms as
+
+$$
+\int_0^\infty r\,e^{pt}e^{-i\omega t}\,dt=\frac{r}{s-p},
+\qquad \operatorname{Re}p<0.
+$$
+
+The time response of the model is therefore
+
+$$
+h(t)=d\,\delta(t)+e\,\delta'(t)+\sum_{n=1}^{N}r_n e^{p_n t},
+\qquad t\geq0,
+$$
+
+and $h(t)=0$ for $t<0$. For an impedance, $h=w_u$ is the wake function. A
+conjugate pair adds the damped oscillation
+
+$$
+r e^{pt}+r^*e^{p^*t}=2|r|\,e^{-Bt}\cos\!\left(Ct+\arg r\right),
+$$
+
+and a real pole the pure exponential decay $r e^{pt}$. The polynomial terms
+become a delta function and its derivative at $t=0$. `PoleResidue.get_wake`
+evaluates the sum over the poles without the delta functions; at $t=0$ it
+returns the limit $t\to0^+$, whereas the resonator wake formulas take half of
+that value.
+
+For a Gaussian bunch of RMS duration $\sigma$ (see the
+[wake potential](#wake-potential-and-convolution)), each pole convolves to
+
+$$
+\left(r e^{pt}\Theta(t)\right)*\lambda_\sigma=
+\frac{r}{2}\,e^{pt+p^2\sigma^2/2}\,
+\operatorname{erfc}\!\left(-\frac{t+p\sigma^2}{\sqrt{2}\,\sigma}\right),
+$$
+
+where $\Theta$ is the step function. This reproduces the resonator wake
+potentials above.
+
+### Connection to resonators
+
+An underdamped resonator ($Q>0.5$) is one conjugate pole pair. With $B$ and $C$
+as [defined above](#impedance-resonator-formula),
+
+$$
+p=-B+iC,
+\qquad
+r_\parallel=R_sB\left(1+i\frac{B}{C}\right),
+\qquad
+r_\perp=-iR_s\frac{B\,\omega_r}{C}.
+$$
+
+Inserting these into the pole-residue model gives exactly the fully decayed
+impedance and wake formulas of both planes. Conversely, a stable complex pole
+gives
+
+$$
+f_r=\frac{|p|}{2\pi},
+\qquad
+Q=\frac{|p|}{2B},
+\qquad B=-\operatorname{Re}p.
+$$
+
+An overdamped resonator ($Q<0.5$) is a pair of real poles $p_\pm=-B\pm D$,
+with $D$ as defined above and residues
+
+$$
+r_{\parallel,\pm}=\pm R_s\frac{\omega_r}{2QD}\,p_\pm,
+\qquad
+r_{\perp,\pm}=\pm R_s\frac{\omega_r^2}{2QD}.
+$$
+
+The pole-residue model is more general than a sum of resonators. A
+resonator has three parameters $(R_s,Q,f_r)$, a complex pole pair four (real
+and imaginary parts of $p$ and $r$), and a real pole two. In a resonator,
+the phase of the residue is fixed by $Q$, and the two real poles of an
+overdamped resonator have residues fixed by $R_s$, $Q$, and $f_r$. A free fit
+does not impose these relations. Therefore:
+
+- **Complex pairs** are converted by `to_resonator_parameters()`. $R_s$ is the
+  least-squares projection of $r$ onto the resonator residue with $R_s=1$,
+  and the *residue mismatch* $|r-r_{\mathrm{res}}|/|r|$ measures how far the
+  pair is from a resonator. It is near zero for a resonator.
+- **Real poles** have no resonator equivalent and are left out, as are $d$
+  and $e$.
+- **Model size**: $N$ resonators correspond to $2N$ poles.
+
+### Finite wakes and missing poles
+
+A wake truncated after $T=L/c$ (see [finite wakes](#finite-wakes)) transforms
+pole by pole as
+
+$$
+Z_{u,T}(\omega)=\kappa_u\sum_{n}r_n\,
+\frac{1-e^{-(s-p_n)T}}{s-p_n}.
+$$
+
+With the resonator residues above, this gives the partially decayed resonator
+impedances of both planes. The numerator vanishes at $s=p_n$, so a finite wake
+has **no poles**. A pole-residue model fitted to such data approximates the
+truncated response, not the modes of the structure. At resonance, the peak of
+a truncated mode is reduced to about $R_s(1-e^{-BT})$, and when $BT\lesssim1$
+its width is set by the record length $T$ rather than by $Q$. In this regime
+the data mainly determine $f_r$ and $R_s/Q$.
+
+The [Hann window](#hann-peak-detection) does not restore the poles. Its
+impedance $\frac12Z(f)+\frac14Z(f-f_H)+\frac14Z(f+f_H)$ contains every pole
+three times, at $p$ and $p\pm i\pi/T$.
+
+### Other frequency-domain responses
+
+The same model describes material properties. For a permittivity,
+
+$$
+\varepsilon(s)=\varepsilon_\infty+\sum_n\frac{r_n}{s-p_n},
+$$
+
+where the constant term $d=\varepsilon_\infty$ is the high-frequency limit. A
+real pole is a Debye relaxation,
+
+$$
+\frac{\Delta\varepsilon}{1+s\tau}
+\quad\text{with}\quad
+p=-\frac{1}{\tau},\qquad r=\frac{\Delta\varepsilon}{\tau},
+$$
+
+and a complex pair is a Lorentz-type term. The time response $h(t)$ is then the
+susceptibility $\chi(t)$. Time-domain field solvers use the poles and residues
+directly, for example as auxiliary differential equations or recursive
+convolutions. A permeability $\mu(\omega)$ is treated in the same way.
+
+### Physical properties
+
+Some properties of a physical response are built into the model, others are
+not:
+
+- **Real time signal**: guaranteed by the conjugate pairs
+- **Causality and decay**: guaranteed for stable poles, $\operatorname{Re}p_n<0$
+- **Passivity**, for example $\operatorname{Re}Z_\parallel(\omega)\geq0$ or
+  $\operatorname{Im}\varepsilon(\omega)\leq0$ in this sign convention (a
+  positive loss $\varepsilon''$ for $\varepsilon=\varepsilon'-i\varepsilon''$),
+  at all frequencies: not guaranteed
+- **Low-frequency limit**, such as $Z_\parallel(0)=d-\sum_n r_n/p_n=0$: not
+  guaranteed
+
+A fitted model can therefore be accurate inside the band and still violate
+passivity outside it. A time-domain solver excites all frequencies up to its
+time-step limit, so these properties should be checked over a wide band.
+
 ## Peak-based parameter estimation
 
 SmartBounds estimates the shunt impedance $R_s$, quality factor $Q$, and resonant frequency $f_r$ from peaks in an impedance trace. The peak-and-crossing formulas below apply to one isolated, fully decayed resonator. For overlapping resonators or a varying background, use them as starting estimates with sufficiently wide bounds. A known finite wake length also permits an $R_s$ correction.
@@ -1004,6 +1197,130 @@ direct limit on objective-function evaluations.
 The optimized parameters are stored in `evolutionParameters`. As with a DE
 fit, `run_minimization_algorithm` can subsequently refine this solution with a
 local minimizer.
+
+## Fitting Pole-Residue Models with Vector Fitting
+
+Vector fitting (VF) fits the [pole-residue model](#pole-residue-formalism)
+to frequency-domain data. The model is nonlinear in the poles but linear in
+the residues and polynomial terms. VF uses this: it alternates two linear
+least-squares problems instead of searching all parameters at once. IDDEFIX
+implements relaxed vector fitting (B. Gustavsen and A. Semlyen, IEEE Trans.
+Power Delivery 14, 1999; B. Gustavsen, IEEE Trans. Power Delivery 21, 2006)
+with the fast QR form of D. Deschrijver et al. (IEEE Microwave and Wireless
+Components Letters 18, 2008).
+No bounds or starting estimates are needed, and a fit takes milliseconds to a
+fraction of a second.
+
+**Starting poles**
+The fit starts from weakly damped pairs
+
+$$
+p_k=\beta_k\left(-a\pm i\right),\qquad a=0.01,
+$$
+
+where $\beta_k/(2\pi)$ are the centres of equal (`spacing="linear"`) or
+equal-ratio (`spacing="log"`) frequency bins over the positive frequencies.
+An odd number of poles adds one real pole at the centre of the band. Own
+starting poles can be supplied instead.
+
+**Residue identification**
+For fixed poles, the model is linear in the residues and polynomial terms.
+For a complex pair, IDDEFIX uses the real basis
+
+$$
+\frac{1}{s-p}+\frac{1}{s-p^*},
+\qquad
+\frac{i}{s-p}-\frac{i}{s-p^*},
+$$
+
+with real coefficients $c'$ and $c''$, so that $r=c'+ic''$ and the conjugate
+pair is kept by construction. The complex equations at the $K$ sample
+frequencies $s_k$ are split into real and imaginary parts and solved by least
+squares.
+
+**Pole relocation**
+To move the poles, VF introduces a weighting function with the same poles,
+
+$$
+\sigma(s)=\tilde d+\sum_{n}\frac{\tilde r_n}{s-p_n},
+$$
+
+and fits
+
+$$
+\sigma(s_k)F(s_k)\approx d+e\,s_k+\sum_{n}\frac{c_n}{s_k-p_n}.
+$$
+
+Both sides are linear in the unknowns. The right side divided by $\sigma(s)$
+is a model of $F$ whose poles are the **zeros of $\sigma$**, because the
+common poles cancel. The new poles are computed as the eigenvalues of
+$\mathbf{A}-\mathbf{b}\tilde{\mathbf{c}}^{\mathsf{T}}/\tilde d$, where
+$\mathbf{A}$ holds the current poles in real block-diagonal form,
+$\mathbf{b}$ is the corresponding input vector, and $\tilde{\mathbf{c}}$ holds
+the coefficients of $\sigma$ in the real basis.
+
+In relaxed VF, $\tilde d$ is a free unknown. To exclude the trivial solution
+$\sigma=0$, one extra equation fixes the mean of $\sigma$ over the samples,
+
+$$
+\operatorname{Re}\sum_{k=1}^{K}\sigma(s_k)=K.
+$$
+
+The fast QR form factorises the equations of each response separately and
+keeps only the rows that belong to the coefficients of $\sigma$. A pole with
+$\operatorname{Re}p>0$ is mirrored to $-p^*$ to keep the model stable.
+
+**Iteration**
+One iteration is a pole relocation followed by a residue identification with
+the new poles. The first residue identification uses the starting poles, so
+`rms_errors[0]` belongs to the starting poles and `rms_errors[i]` to
+iteration $i$. When the poles approach those of the data, $\sigma(s)$
+approaches 1 and the poles stop moving. With `n_iterations=0`, the poles are
+kept and only the residues are fitted.
+
+**Weights**
+With weights $w_r$ and $w_i$ per frequency, the least-squares problems
+minimise
+
+$$
+\sum_k w_{r,k}^2\left[\operatorname{Re}\left(F_{\mathrm{fit}}-F\right)_k\right]^2
++w_{i,k}^2\left[\operatorname{Im}\left(F_{\mathrm{fit}}-F\right)_k\right]^2.
+$$
+
+Equal weights give the absolute error. Relative weights such as $1/|F|$, or
+$w_r=1/|\operatorname{Re}F|$ and $w_i=1/|\operatorname{Im}F|$, fit relative
+errors over data that span several orders of magnitude. Because a transverse
+impedance is fitted as $Z_\perp/i$, `PoleResidue` swaps $w_r$ and $w_i$ in that
+plane, so they still refer to $\operatorname{Re}Z_\perp$ and
+$\operatorname{Im}Z_\perp$. Each column of the least-squares matrices is
+scaled to unit norm, because the basis functions scale with $1/\omega$.
+
+**Model order**
+`run_iterative_vector_fitting()` fits $N=N_{\min},N_{\min}+\Delta N,\ldots$
+poles and stops at the first model whose error
+
+$$
+\frac{\max_k\left|W\!\left(F_{\mathrm{fit}}-F\right)_k\right|}
+{\max_k\left|W(F)_k\right|},
+\qquad
+W(x)=w_r\operatorname{Re}x+i\,w_i\operatorname{Im}x,
+$$
+
+is below `error_limit`. If no model reaches it, the one with the lowest error
+is kept. Noise sets a lower limit on this error; a limit below the noise adds
+poles that fit the noise.
+
+**Limitations**
+
+- The fitted model is only constrained inside the band. Check its
+  [physical properties](#physical-properties) outside it.
+- For [finite wakes](#finite-wakes-and-missing-poles) the data have no poles. VF then
+  underestimates $R_s$ and $Q$ of modes that have not decayed. A fit
+  with the finite-wake resonator formula, such as the EA with `wake_length`,
+  is the better choice here.
+- A free pole-residue model contains real poles and complex pairs that are
+  not resonators. Its conversion to resonators is exact only when the
+  [residue mismatch](#connection-to-resonators) is small.
 
 ## Parameter uncertainty estimates
 
