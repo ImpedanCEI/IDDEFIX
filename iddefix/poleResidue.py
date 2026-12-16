@@ -236,9 +236,11 @@ class PoleResidue:
 
         ``p = -alpha + j omega_d`` gives ``fr = |p| / 2pi`` and
         ``Q = |p| / 2alpha``. ``Rs`` is the least-squares fit of the
-        residue to that of a resonator with ``Rs = 1``. Real poles
-        (including overdamped resonators, Q < 0.5) and ``d``, ``e`` have no
-        resonator equivalent and are left out. Only for impedances.
+        residue to that of a resonator with ``Rs = 1``. Real poles and
+        ``d``, ``e`` are left out: two real poles form an overdamped
+        resonator (Q < 0.5) only if their residues have the relation fixed
+        by ``Rs``, ``Q`` and ``fr``, which a free fit does not impose. Only
+        for impedances.
 
         Parameters
         ----------

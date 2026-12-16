@@ -521,9 +521,10 @@ model.run_iterative_vector_fitting(
 a flat `(Rs, Q, fr)` array, sorted by frequency, together with the residue
 mismatch per resonator. The table uses the same layout as the EA. A
 mismatch near zero means the pole pair is a resonator; a large mismatch means
-the pair only approximates one. Real poles, including overdamped
-resonators, have no resonator equivalent and are left out; the table states
-how many were not shown.
+the pair only approximates one. Real poles are not converted; the table
+states how many were left out. Two real poles form an overdamped resonator
+($Q<0.5$) only if their residues have the relation fixed by $R_s$, $Q$, and
+$f_r$, which a free fit does not impose.
 
 ### Limitations of vector fitting
 
