@@ -34,11 +34,13 @@ WAKE = {
 def test_core_recovers_rational_model():
     poles = np.array([-3e8, -2e7 + 2.5e9j, -2e7 - 2.5e9j, -5e7 + 8e9j, -5e7 - 8e9j])
     residues = np.array([2e9, 3e9 + 1e9j, 3e9 - 1e9j, 5e9 - 2e9j, 5e9 + 2e9j])
-    data = PoleResidue(poles=poles, residues=residues, direct_term=7.0).get_impedance(
+    data = PoleResidue(None, poles, residues, direct_term=7.0).get_impedance(
         FREQUENCIES
     )
 
-    fit = vector_fit(FREQUENCIES, data, starting_poles(FREQUENCIES, 5))
+    fit = vector_fit(
+        FREQUENCIES, data, starting_poles(FREQUENCIES, 5), direct_term=True
+    )
 
     np.testing.assert_allclose(
         np.sort_complex(fit.poles), np.sort_complex(poles), rtol=1e-10
@@ -55,7 +57,7 @@ def test_core_conjugate_structure_and_stability():
     start = starting_poles(FREQUENCIES, 10)
     start[1::2] *= -1  # unstable starting poles
 
-    fit = vector_fit(FREQUENCIES, data, start, proportional_term=True)
+    fit = vector_fit(FREQUENCIES, data, start, direct_term=True, proportional_term=True)
 
     assert np.all(fit.poles.real < 0)
     n_real = np.count_nonzero(fit.poles.imag == 0)
@@ -83,9 +85,7 @@ def test_core_several_responses_share_poles():
         ]
     )
 
-    fit = vector_fit(
-        FREQUENCIES, data, starting_poles(FREQUENCIES, 6), direct_term=False
-    )
+    fit = vector_fit(FREQUENCIES, data, starting_poles(FREQUENCIES, 6))
 
     assert fit.residues.shape == (2, 6)
     assert fit.fitted_response.shape == data.shape
@@ -99,7 +99,7 @@ def test_iterative_fit_stops_at_required_order():
     data = IMPEDANCE["longitudinal"](FREQUENCIES, RESONATORS)
 
     fit, errors = iterative_vector_fit(
-        FREQUENCIES, data, max_poles=16, error_limit=1e-8, direct_term=False
+        FREQUENCIES, data, max_poles=16, error_limit=1e-8
     )
 
     assert list(errors) == [2, 4, 6]
@@ -111,9 +111,7 @@ def test_vector_fitting_recovers_resonators(plane):
     impedance = IMPEDANCE[plane](FREQUENCIES, RESONATORS)
 
     model = PoleResidue(plane=plane)
-    model.run_vector_fitting(
-        FREQUENCIES, impedance, n_poles=6, direct_term=False, verbose=False
-    )
+    model.run_vector_fitting(FREQUENCIES, impedance, n_poles=6, verbose=False)
     parameters, mismatch = model.to_resonator_parameters(display=False)
 
     assert model.poles.size == 6
@@ -135,7 +133,6 @@ def test_iterative_vector_fitting_and_display(capsys):
         impedance,
         max_poles=16,
         error_limit=1e-8,
-        direct_term=False,
         verbose=False,
     )
     model.to_resonator_parameters()
@@ -144,7 +141,9 @@ def test_iterative_vector_fitting_and_display(capsys):
     assert "Residue mismatch" in capsys.readouterr().out
     with pytest.raises(ValueError, match="plane"):
         PoleResidue(plane="vertical")
-    with pytest.raises(ValueError, match="one impedance"):
+    with pytest.raises(ValueError, match="plane"):
+        PoleResidue(plane=None).to_resonator_parameters()
+    with pytest.raises(ValueError, match="one response"):
         model.run_vector_fitting(
             FREQUENCIES,
             np.column_stack([impedance, impedance]),
@@ -163,7 +162,12 @@ def test_polynomial_terms_and_own_poles():
 
     model = PoleResidue()
     model.run_vector_fitting(
-        FREQUENCIES, impedance, n_poles=6, proportional_term=True, verbose=False
+        FREQUENCIES,
+        impedance,
+        n_poles=6,
+        direct_term=True,
+        proportional_term=True,
+        verbose=False,
     )
 
     assert model.direct_term == pytest.approx(direct, rel=1e-8)

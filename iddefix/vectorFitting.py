@@ -48,7 +48,7 @@ def vector_fit(
     poles,
     n_iterations=10,
     weights=None,
-    direct_term=True,
+    direct_term=False,
     proportional_term=False,
     enforce_stability=True,
 ):
@@ -68,7 +68,7 @@ def vector_fit(
     weights : array_like, optional
         Non-negative weights, shape ``(frequencies,)`` or like ``response``.
     direct_term, proportional_term : bool
-        Fit the constant term ``d`` and the term ``e * s``.
+        Fit the constant term ``d`` and the term ``e * s`` (off by default).
     enforce_stability : bool
         Mirror poles with a positive real part into the left half-plane.
 
