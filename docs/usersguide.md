@@ -431,9 +431,9 @@ previous fits. If you edit a standalone estimator with `add_peak()` or
 and fits them with vector fitting. It needs no bounds or starting estimates
 and fits in milliseconds to a fraction of a second. Use it for a fast first
 model of fully decayed data, for broadband spectra such as a resistive wall,
-and for data that are not impedances, such as the permittivity of a
-material. For partially decayed wakes, fit the EA with `wake_length` instead
-(see [limitations](#limitations-of-vector-fitting)).
+and for data that are not beam coupling impedances, such as the
+permittivity of a material. For partially decayed wakes, fit the EA with
+`wake_length` instead (see [limitations](#limitations-of-vector-fitting)).
 
 This example fits the fully decayed cavity impedance:
 
@@ -480,7 +480,8 @@ for the algorithm.
 
 - **Longitudinal and transverse**: set `plane` as for the EA. A transverse
   impedance is fitted as $Z_\perp/i$, so the poles describe the wake directly
-- **Other data**: use `plane=None` for responses that are not impedances. The
+- **Other data**: use `plane=None` for responses that are not beam coupling
+  impedances. The
   model is then fitted to the data as they are, and the resonator conversion
   is not available
 - **Polynomial terms**: `direct_term=True` and `proportional_term=True` add the

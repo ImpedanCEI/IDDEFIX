@@ -543,8 +543,8 @@ for the native definitions.
 A resonator is one particular rational function of frequency. The
 pole-residue model is the general form: any linear, causal response with a
 finite number of modes can be written as a sum of poles. IDDEFIX uses it in
-`PoleResidue`, both for impedances and for other frequency-domain data, such
-as the permittivity of a material.
+`PoleResidue`, both for beam coupling impedances and for other
+frequency-domain data, such as the permittivity of a material.
 
 ### Pole-residue model
 
@@ -554,7 +554,8 @@ $$
 F(s)=d+e\thinspace s+\sum_{n=1}^{N}\frac{r_n}{s-p_n}.
 $$
 
-For an impedance in plane $u$, the model describes the transform of the wake,
+For a beam coupling impedance in plane $u$, the model describes the transform
+of the wake,
 
 $$
 Z_u(\omega)=\kappa_u F(i\omega),
@@ -562,8 +563,8 @@ $$
 
 with $\kappa_\parallel=1$ and $\kappa_\perp=i$ as in the
 [relations above](#wake-and-impedance). A transverse impedance is therefore
-fitted as $Z_\perp/i$. For data that are not impedances (`plane=None`),
-$F$ is the response itself.
+fitted as $Z_\perp/i$. For data that are not beam coupling impedances
+(`plane=None`), $F$ is the response itself.
 
 - **Poles** $p_n=-B_n+iC_n$ [rad/s] are the natural frequencies of the
   system. $B_n$ is the damping rate and $C_n$ the angular frequency of the

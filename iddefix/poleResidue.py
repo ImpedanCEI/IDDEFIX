@@ -18,8 +18,8 @@ class PoleResidue:
     the transform of the real time response
     ``h(t) = d delta(t) + e delta'(t) + sum_n r_n exp(p_n t)``. Complex
     poles and residues therefore come in conjugate pairs, and ``d``, ``e``
-    are real. For impedances, ``h`` is the wake; ``c = 1`` in the
-    longitudinal and ``c = 1j`` in the transverse plane (convention of
+    are real. For beam coupling impedances, ``h`` is the wake; ``c = 1`` in
+    the longitudinal and ``c = 1j`` in the transverse plane (convention of
     :mod:`iddefix.resonatorFormulas`). For other data, such as the
     permittivity of a material, use ``plane=None`` (``c = 1``).
 
@@ -29,7 +29,7 @@ class PoleResidue:
     Parameters
     ----------
     plane : {"longitudinal", "transverse", None}
-        Plane of an impedance, or ``None`` for other data.
+        Plane of a beam coupling impedance, or ``None`` for other data.
     poles : array_like
         Poles ``p_n`` [rad/s].
     residues : array_like
@@ -208,8 +208,8 @@ class PoleResidue:
             )
 
     def get_impedance(self, frequency_data):
-        """Model ``F`` at ``frequency_data`` [Hz]: the impedance, or the
-        fitted quantity for ``plane=None``."""
+        """Model ``F`` at ``frequency_data`` [Hz]: the beam coupling
+        impedance, or the fitted quantity for ``plane=None``."""
         s = 2j * np.pi * np.asarray(frequency_data, dtype=float)
         poles_sum = np.sum(self.residues / (s[..., None] - self.poles), axis=-1)
         return self.plane_factor * (
@@ -218,10 +218,10 @@ class PoleResidue:
 
     def get_wake(self, time_data):
         """Time response ``h`` at ``time_data`` [s], zero for ``t < 0``:
-        the wake function for impedances. At ``t = 0`` it takes half of the
-        limit ``t -> 0+``, like the resonator wakes (fundamental theorem of
-        beam loading). The delta functions of ``d`` and ``e`` are not
-        included."""
+        the wake function for beam coupling impedances. At ``t = 0`` it
+        takes half of the limit ``t -> 0+``, like the resonator wakes
+        (fundamental theorem of beam loading). The delta functions of ``d``
+        and ``e`` are not included."""
         t = np.asarray(time_data, dtype=float)
         wake = np.real(
             np.sum(
@@ -240,7 +240,7 @@ class PoleResidue:
         ``d``, ``e`` are left out: two real poles form an overdamped
         resonator (Q < 0.5) only if their residues have the relation fixed
         by ``Rs``, ``Q`` and ``fr``, which a free fit does not impose. Only
-        for impedances.
+        for beam coupling impedances (``plane`` not ``None``).
 
         Parameters
         ----------
