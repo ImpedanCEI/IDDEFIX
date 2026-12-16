@@ -182,3 +182,82 @@ def test_polynomial_terms_and_own_poles():
     np.testing.assert_array_equal(model.poles, poles)
     with pytest.raises(ValueError, match="n_poles"):
         model.run_vector_fitting(FREQUENCIES, impedance)
+
+
+def test_iterative_vector_fitting_with_weights():
+    # Broadband data over six decades: relative weights must enter the fit
+    # and the stopping criterion.
+    frequencies = np.geomspace(1e3, 1e9, 400)
+    poles = -2 * np.pi * np.geomspace(1e3, 1e9, 6)
+    residues = -poles * np.geomspace(1, 1e-4, 6)
+    data = PoleResidue(None, poles, residues).get_impedance(frequencies)
+
+    model = PoleResidue(plane=None)
+    model.run_iterative_vector_fitting(
+        frequencies,
+        data,
+        max_poles=10,
+        error_limit=1e-8,
+        min_poles=1,
+        pole_step=1,
+        weights=1 / np.abs(data),
+        spacing="log",
+        verbose=False,
+    )
+
+    relative = np.abs(model.get_impedance(frequencies) / data - 1)
+    assert model.poles.size == 6 and relative.max() < 1e-8
+    assert model.errors[6] == pytest.approx(relative.max(), rel=1e-6)
+
+    fit, errors = iterative_vector_fit(
+        frequencies,
+        np.column_stack([data, 2 * data]),
+        max_poles=6,
+        error_limit=1e-8,
+        min_poles=6,
+        weights=1 / np.abs(data),
+        spacing="log",
+    )
+    assert errors[6] < 1e-8
+
+
+def test_separate_weights_for_real_and_imaginary_parts():
+    impedance = IMPEDANCE["transverse"](FREQUENCIES, RESONATORS)
+    weights = (1 / np.abs(impedance.real) + 1, 1 / np.abs(impedance.imag) + 1)
+
+    model = PoleResidue(plane="transverse")
+    model.run_vector_fitting(
+        FREQUENCIES, impedance, n_poles=6, weights=weights, verbose=False
+    )
+    parameters, _ = model.to_resonator_parameters(display=False)
+    np.testing.assert_allclose(parameters, RESONATORS, rtol=1e-9)
+
+    # Equal weights in a tuple are the same as one weight array.
+    single = vector_fit(
+        FREQUENCIES, impedance, starting_poles(FREQUENCIES, 6), weights=weights[0]
+    )
+    pair = vector_fit(
+        FREQUENCIES,
+        impedance,
+        starting_poles(FREQUENCIES, 6),
+        weights=(weights[0], weights[0]),
+    )
+    np.testing.assert_allclose(pair.poles, single.poles, rtol=1e-12)
+
+    # weights=(w_real, w_imag) refer to Z also in the transverse plane:
+    # with noise only in Re Z and almost no weight on it, the clean Im Z
+    # alone determines the resonators.
+    rng = np.random.default_rng(3)
+    noisy = impedance + 0.05 * np.abs(impedance).max() * rng.standard_normal(
+        FREQUENCIES.size
+    )
+    clean_imaginary = (np.full(FREQUENCIES.size, 1e-9), np.ones(FREQUENCIES.size))
+    model.run_vector_fitting(
+        FREQUENCIES, noisy, n_poles=6, weights=clean_imaginary, verbose=False
+    )
+    parameters, _ = model.to_resonator_parameters(display=False)
+    np.testing.assert_allclose(parameters, RESONATORS, rtol=1e-6)
+    with pytest.raises(ValueError, match="tuple of two"):
+        vector_fit(
+            FREQUENCIES, impedance, starting_poles(FREQUENCIES, 6), weights=(1, 1, 1)
+        )

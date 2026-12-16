@@ -102,8 +102,12 @@ class PoleResidue:
             has none (they would be delta functions in the wake). Switch
             them on for other data, e.g. ``d`` for the high-frequency
             permittivity of a material.
-        weights : array_like, optional
-            Weight per frequency.
+        weights : array_like or tuple of two array_like, optional
+            Weight per frequency for the real and imaginary parts alike, or
+            a tuple ``(real_weights, imaginary_weights)`` for Re and Im of
+            ``data``. Relative weights fit relative errors, e.g.
+            ``1 / abs(data)``, or ``(1 / abs(data.real), 1 / abs(data.imag))``
+            when the real and imaginary parts differ much in size.
         spacing : {"linear", "log"}
             Spacing of the generated starting poles.
         verbose : bool
@@ -118,7 +122,7 @@ class PoleResidue:
             np.asarray(data) / self.plane_factor,
             poles,
             n_iterations=n_iterations,
-            weights=weights,
+            weights=self._fit_weights(weights),
             direct_term=direct_term,
             proportional_term=proportional_term,
         )
@@ -135,13 +139,17 @@ class PoleResidue:
         n_iterations=10,
         direct_term=False,
         proportional_term=False,
+        weights=None,
         spacing="linear",
         verbose=True,
     ):
-        """Add poles until ``max|fit - data| / max|data| < error_limit``.
+        """Add poles until ``max|W(fit - data)| / max|W(data)| < error_limit``.
 
         Keeps the first fit below the limit, else the one with the lowest
         error. The error per number of poles is stored in ``errors``.
+        ``W(x) = w_r Re(x) + j w_i Im(x)`` applies the ``weights`` (default
+        1), which enter the fit as well: with ``weights=1 / abs(data)`` the
+        error is the largest relative error.
         Noise sets a lower limit of the error: a limit below it adds poles
         that fit the noise.
 
@@ -155,7 +163,7 @@ class PoleResidue:
             Required relative error.
         min_poles, pole_step : int
             First number of poles and increment.
-        n_iterations, direct_term, proportional_term, spacing
+        n_iterations, direct_term, proportional_term, weights, spacing
             As in :meth:`run_vector_fitting`.
         verbose : bool
             Print the error for each number of poles.
@@ -168,12 +176,20 @@ class PoleResidue:
             min_poles=min_poles,
             pole_step=pole_step,
             spacing=spacing,
+            weights=self._fit_weights(weights),
             verbose=verbose,
             n_iterations=n_iterations,
             direct_term=direct_term,
             proportional_term=proportional_term,
         )
         self._store(fit, data, verbose)
+
+    def _fit_weights(self, weights):
+        """Weights for the fitted data ``data / c``: in the transverse plane
+        the real and imaginary parts swap roles."""
+        if isinstance(weights, tuple) and self.plane == "transverse":
+            return weights[::-1]
+        return weights
 
     def _store(self, fit, data, verbose):
         if np.ndim(fit.residues) != 1:

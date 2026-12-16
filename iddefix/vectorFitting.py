@@ -65,8 +65,10 @@ def vector_fit(
         imaginary part are read; their conjugates are added automatically.
     n_iterations : int
         Number of pole relocations. ``0`` only fits residues.
-    weights : array_like, optional
-        Non-negative weights, shape ``(frequencies,)`` or like ``response``.
+    weights : array_like or tuple of two array_like, optional
+        Non-negative weights, shape ``(frequencies,)`` or like ``response``,
+        for the real and imaginary parts alike, or a tuple
+        ``(real_weights, imaginary_weights)`` with one weight for each part.
     direct_term, proportional_term : bool
         Fit the constant term ``d`` and the term ``e * s`` (off by default).
     enforce_stability : bool
@@ -80,10 +82,7 @@ def vector_fit(
     data = np.asarray(response, dtype=complex)
     single_response = data.ndim == 1
     data = data.reshape(s.size, -1)
-    weights = np.ones(data.shape) if weights is None else weights
-    weights = np.broadcast_to(
-        np.asarray(weights, dtype=float).reshape(s.size, -1), data.shape
-    )
+    weights = _weights(weights, data.shape)
     used = np.array([direct_term, proportional_term], dtype=bool)
     polynomial = np.column_stack([np.ones_like(s), s])[:, used]
 
@@ -137,11 +136,14 @@ def iterative_vector_fit(
     min_poles=2,
     pole_step=2,
     spacing="linear",
+    weights=None,
     verbose=False,
     **fit_options,
 ):
-    """Add poles until the error ``max|fit - F| / max|F|`` is below
-    ``error_limit``. ``fit_options`` go to :func:`vector_fit`.
+    """Add poles until the error ``max|W(fit - F)| / max|W(F)|`` is below
+    ``error_limit``. ``W(x) = w_r Re(x) + j w_i Im(x)`` applies the fitting
+    ``weights`` (default 1, see :func:`vector_fit`). ``fit_options`` go to
+    :func:`vector_fit`.
 
     Returns
     -------
@@ -149,12 +151,22 @@ def iterative_vector_fit(
         The first fit below the limit (else the one with the lowest error)
         and a dict ``{n_poles: error}``.
     """
-    scale = np.abs(response).max()
+    response = np.asarray(response, dtype=complex)
+    real_weights, imaginary_weights = _weights(
+        weights, response.reshape(len(frequencies), -1).shape
+    )
+
+    def weighted(values):
+        values = values.reshape(real_weights.shape)
+        return real_weights * values.real + 1j * imaginary_weights * values.imag
+
+    scale = np.abs(weighted(response)).max()
     best_fit, best_error, errors = None, np.inf, {}
     for n_poles in range(min_poles, max_poles + 1, pole_step):
         poles = starting_poles(frequencies, n_poles, spacing)
-        fit = vector_fit(frequencies, response, poles, **fit_options)
-        errors[n_poles] = float(np.max(np.abs(fit.fitted_response - response)) / scale)
+        fit = vector_fit(frequencies, response, poles, weights=weights, **fit_options)
+        deviation = weighted(fit.fitted_response - response)
+        errors[n_poles] = float(np.max(np.abs(deviation)) / scale)
         if verbose:
             print(f"poles = {n_poles:3d} | error = {errors[n_poles]:.3e}")
         if errors[n_poles] < best_error:
@@ -196,15 +208,13 @@ def _relocate(s, data, weights, poles, polynomial):
     # Fast QR [3]: eliminate each response's own unknowns and keep only
     # the equations for the shared sigma coefficients.
     rows = []
-    for values, weight in zip(data.T, weights.T):
-        block = np.hstack(
-            [weight[:, None] * numerator, -(weight * values)[:, None] * sigma]
-        )
-        triangle = np.linalg.qr(_real(block), mode="r")
+    for values, w_real, w_imag in zip(data.T, *(w.T for w in weights)):
+        block = np.hstack([numerator, -values[:, None] * sigma])
+        triangle = np.linalg.qr(_real(block, w_real, w_imag), mode="r")
         rows.append(triangle[n_numerator:, n_numerator:])
 
     # Relaxation: Re(sum_k sigma(s_k)) = number of samples.
-    scale = np.linalg.norm(weights * data) / s.size
+    scale = np.linalg.norm(_real(data, *weights)) / s.size
     rows.append(scale * np.real(np.sum(sigma, axis=0))[None, :])
     matrix = np.vstack(rows)
     rhs = np.zeros(matrix.shape[0])
@@ -231,8 +241,8 @@ def _residues(s, data, weights, poles, polynomial):
     matrix = np.column_stack([basis, polynomial])
     solutions = np.array(
         [
-            _lstsq(_real(w[:, None] * matrix), _real(w * values))
-            for values, w in zip(data.T, weights.T)
+            _lstsq(_real(matrix, w_real, w_imag), _real(values, w_real, w_imag))
+            for values, w_real, w_imag in zip(data.T, *(w.T for w in weights))
         ]
     )
     c, terms = solutions[:, : poles.size], solutions[:, poles.size :]
@@ -244,9 +254,27 @@ def _residues(s, data, weights, poles, polynomial):
     return residues, terms, matrix @ solutions.T
 
 
-def _real(values):
-    """Split complex equations into real and imaginary parts."""
-    return np.concatenate([values.real, values.imag])
+def _weights(weights, shape):
+    """Real and imaginary weights, each broadcast to ``shape``."""
+    if weights is None:
+        weights = np.ones(shape[0])
+    pair = weights if isinstance(weights, tuple) else (weights, weights)
+    if len(pair) != 2:
+        raise ValueError("weights must be an array or a tuple of two arrays.")
+    return tuple(
+        np.broadcast_to(np.asarray(w, dtype=float).reshape(shape[0], -1), shape)
+        for w in pair
+    )
+
+
+def _real(values, real_weights, imaginary_weights):
+    """Split complex equations into weighted real and imaginary parts."""
+    if values.ndim == 2 and real_weights.ndim == 1:
+        real_weights, imaginary_weights = (
+            real_weights[:, None],
+            imaginary_weights[:, None],
+        )
+    return np.concatenate([real_weights * values.real, imaginary_weights * values.imag])
 
 
 def _lstsq(matrix, rhs):
