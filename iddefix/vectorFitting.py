@@ -60,6 +60,8 @@ def vector_fit(
         Sample frequencies [Hz].
     response : array_like
         Complex data, shape ``(frequencies,)`` or ``(frequencies, responses)``.
+        Several responses share the poles and have their own residues and
+        polynomial terms (see Notes).
     poles : array_like
         Starting poles [rad/s]. Only real poles and poles with a positive
         imaginary part are read; their conjugates are added automatically.
@@ -77,6 +79,17 @@ def vector_fit(
     Returns
     -------
     VectorFitResult
+
+    Notes
+    -----
+    Several responses are supported because vector fitting is formulated
+    for them (Gustavsen and Semlyen 1999, Deschrijver et al. 2008): the
+    poles are the natural frequencies of the system and are the same in
+    every response, only the residues differ. Fitting the responses
+    together, for example the impedances of one structure at different beam
+    or test positions, or the ports of a multiport, gives one consistent
+    pole set. :class:`iddefix.PoleResidue` holds one response for now; for
+    several, call this function directly.
     """
     s = 2j * np.pi * np.asarray(frequencies, dtype=float).ravel()
     data = np.asarray(response, dtype=complex)
