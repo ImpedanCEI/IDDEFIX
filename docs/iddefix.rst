@@ -11,6 +11,21 @@ Fitting model
 .. autoclass:: iddefix.framework.EvolutionaryAlgorithm
    :members:
 
+Pole-residue model
+------------------
+
+.. autoclass:: iddefix.poleResidue.PoleResidue
+   :members:
+
+The vector fitting functions behind ``PoleResidue`` are independent of the
+physics and can be used directly:
+
+.. autofunction:: iddefix.vectorFitting.vector_fit
+
+.. autofunction:: iddefix.vectorFitting.iterative_vector_fit
+
+.. autofunction:: iddefix.vectorFitting.starting_poles
+
 Peak detection and bounds
 -------------------------
 
