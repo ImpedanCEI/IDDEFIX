@@ -551,7 +551,7 @@ as the permittivity of a material.
 With $s=i\omega$, a response $F$ is modelled as
 
 $$
-F(s)=d+e\,s+\sum_{n=1}^{N}\frac{r_n}{s-p_n}.
+F(s)=d+e\thinspace s+\sum_{n=1}^{N}\frac{r_n}{s-p_n}.
 $$
 
 For an impedance in plane $u$, the model describes the transform of the wake,
@@ -586,14 +586,14 @@ real. A stable model has all poles in the left half-plane, $\operatorname{Re}p_n
 With the Fourier convention of IDDEFIX, a causal exponential transforms as
 
 $$
-\int_0^\infty r\,e^{pt}e^{-i\omega t}\,dt=\frac{r}{s-p},
+\int_0^\infty r\thinspace e^{pt}e^{-i\omega t}\thinspace dt=\frac{r}{s-p},
 \qquad \operatorname{Re}p<0.
 $$
 
 The time response of the model is therefore
 
 $$
-h(t)=d\,\delta(t)+e\,\delta'(t)+\sum_{n=1}^{N}r_n e^{p_n t},
+h(t)=d\thinspace\delta(t)+e\thinspace\delta'(t)+\sum_{n=1}^{N}r_n e^{p_n t},
 \qquad t\geq0,
 $$
 
@@ -601,7 +601,7 @@ and $h(t)=0$ for $t<0$. For an impedance, $h=w_u$ is the wake function. A
 conjugate pair adds the damped oscillation
 
 $$
-r e^{pt}+r^*e^{p^*t}=2|r|\,e^{-Bt}\cos\!\left(Ct+\arg r\right),
+r e^{pt}+r^*e^{p^*t}=2|r|\thinspace e^{-Bt}\cos\left(Ct+\arg r\right),
 $$
 
 and a real pole the pure exponential decay $r e^{pt}$. The polynomial terms
@@ -615,8 +615,8 @@ For a Gaussian bunch of RMS duration $\sigma$ (see the
 
 $$
 \left(r e^{pt}\Theta(t)\right)*\lambda_\sigma=
-\frac{r}{2}\,e^{pt+p^2\sigma^2/2}\,
-\operatorname{erfc}\!\left(-\frac{t+p\sigma^2}{\sqrt{2}\,\sigma}\right),
+\frac{r}{2}\thinspace e^{pt+p^2\sigma^2/2}\thinspace
+\operatorname{erfc}\left(-\frac{t+p\sigma^2}{\sqrt{2}\thinspace\sigma}\right),
 $$
 
 where $\Theta$ is the step function. This reproduces the resonator wake
@@ -632,7 +632,7 @@ p=-B+iC,
 \qquad
 r_\parallel=R_sB\left(1+i\frac{B}{C}\right),
 \qquad
-r_\perp=-iR_s\frac{B\,\omega_r}{C}.
+r_\perp=-iR_s\frac{B\thinspace\omega_r}{C}.
 $$
 
 Inserting these into the pole-residue model gives exactly the fully decayed
@@ -650,7 +650,7 @@ An overdamped resonator ($Q<0.5$) is a pair of real poles $p_\pm=-B\pm D$,
 with $D$ as defined above and residues
 
 $$
-r_{\parallel,\pm}=\pm R_s\frac{\omega_r}{2QD}\,p_\pm,
+r_{\parallel,\pm}=\pm R_s\frac{\omega_r}{2QD}\thinspace p_\pm,
 \qquad
 r_{\perp,\pm}=\pm R_s\frac{\omega_r^2}{2QD}.
 $$
@@ -676,7 +676,7 @@ A wake truncated after $T=L/c$ (see [finite wakes](#finite-wakes)) transforms
 pole by pole as
 
 $$
-Z_{u,T}(\omega)=\kappa_u\sum_{n}r_n\,
+Z_{u,T}(\omega)=\kappa_u\sum_{n}r_n\thinspace
 \frac{1-e^{-(s-p_n)T}}{s-p_n}.
 $$
 
@@ -1253,7 +1253,7 @@ $$
 and fits
 
 $$
-\sigma(s_k)F(s_k)\approx d+e\,s_k+\sum_{n}\frac{c_n}{s_k-p_n}.
+\sigma(s_k)F(s_k)\approx d+e\thinspace s_k+\sum_{n}\frac{c_n}{s_k-p_n}.
 $$
 
 Both sides are linear in the unknowns. The right side divided by $\sigma(s)$
@@ -1305,10 +1305,10 @@ scaled to unit norm, because the basis functions scale with $1/\omega$.
 poles and stops at the first model whose error
 
 $$
-\frac{\max_k\left|W\!\left(F_{\mathrm{fit}}-F\right)_k\right|}
+\frac{\max_k\left|W\left(F_{\mathrm{fit}}-F\right)_k\right|}
 {\max_k\left|W(F)_k\right|},
 \qquad
-W(x)=w_r\operatorname{Re}x+i\,w_i\operatorname{Im}x,
+W(x)=w_r\operatorname{Re}x+i\thinspace w_i\operatorname{Im}x,
 $$
 
 is below `error_limit`. If no model reaches it, the one with the lowest error

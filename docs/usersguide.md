@@ -484,7 +484,7 @@ for the algorithm.
   model is then fitted to the data as they are, and the resonator conversion
   is not available
 - **Polynomial terms**: `direct_term=True` and `proportional_term=True` add the
-  terms $d$ and $e\,s$. A beam impedance has neither, so both are off by
+  terms $d$ and $e\thinspace s$. A beam impedance has neither, so both are off by
   default. Enable `direct_term` for a material's high-frequency
   permittivity $\varepsilon_\infty$
 
