@@ -484,8 +484,11 @@ for the algorithm.
   model is then fitted to the data as they are, and the resonator conversion
   is not available
 - **Polynomial terms**: `direct_term=True` and `proportional_term=True` add the
-  terms $d$ and $e\thinspace s$. A beam impedance has neither, so both are off by
-  default. Enable `direct_term` for a material's high-frequency
+  terms $d$ and $e\thinspace s$, for example a broadband inductive impedance
+  $i\omega L$ or the low-frequency part of modes above the band. In the wake
+  they are delta functions, which `get_wake` and the resonator conversion
+  leave out, and $e\thinspace s$ grows without limit outside the band, so both
+  are off by default. Enable `direct_term` for a material's high-frequency
   permittivity $\varepsilon_\infty$
 
 ### Weights and starting poles

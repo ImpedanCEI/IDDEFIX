@@ -572,7 +572,13 @@ $F$ is the response itself.
 - **Residues** $r_n$ [data unit/s] are the complex amplitudes with which each
   pole appears in one particular response.
 - **Polynomial terms**: the constant $d$ and the proportional term $e$ describe
-  the response far above the fitted band. A beam impedance has neither, so
+  what the poles in the band do not, for example modes above the band, which
+  appear at low frequency as a constant and a term proportional to $s$. In a
+  longitudinal impedance, $d$ is resistive and $e\thinspace s=i\omega e$ is the
+  broadband inductive impedance $i\omega L$. In the transverse plane, where
+  $Z_\perp/i$ is fitted, $d$ gives the constant $Z_\perp=i d$ and $e$ the real
+  term $-\omega e$. In the wake they are a delta function and its derivative
+  (see below), and $e\thinspace s$ grows without limit outside the band, so
   they are off by default.
 
 Because $F$ is the transform of a real time response $h(t)$ (see

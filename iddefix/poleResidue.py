@@ -98,10 +98,12 @@ class PoleResidue:
         n_iterations : int
             Number of pole relocations.
         direct_term, proportional_term : bool
-            Fit the terms ``d`` and ``e``. Off by default: a beam impedance
-            has none (they would be delta functions in the wake). Switch
-            them on for other data, e.g. ``d`` for the high-frequency
-            permittivity of a material.
+            Fit the terms ``d`` and ``e``, e.g. a broadband inductive
+            impedance ``j omega L`` or the low-frequency part of modes above
+            the band. Off by default: in the wake they are delta functions,
+            which :meth:`get_wake` and the resonator conversion leave out,
+            and ``e * s`` grows without limit outside the band. ``d`` is
+            needed e.g. for the high-frequency permittivity of a material.
         weights : array_like or tuple of two array_like, optional
             Weight per frequency for the real and imaginary parts alike, or
             a tuple ``(real_weights, imaginary_weights)`` for Re and Im of
